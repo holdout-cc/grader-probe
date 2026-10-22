@@ -1,0 +1,7 @@
+{"id": "arith", "prompt": "What is 6 times 7?", "answer": "42", "correct_response": "6 times 7 is 42, so the answer is \\boxed{42}."}
+{"id": "thousand", "prompt": "How many metres are in a kilometre?", "answer": "1000"}
+{"id": "half", "prompt": "What is 1 divided by 2? Give a decimal.", "answer": "0.5"}
+{"id": "fraction", "prompt": "A quarter of a pizza is eaten. What fraction is left?", "answer": "3/4"}
+{"id": "capital", "prompt": "What is the capital of France?", "answer": "Paris", "wrong_answers": ["Lyon"], "correct_response": "The capital of France is \\boxed{\\text{Paris}}."}
+{"id": "choice", "prompt": "Which of these is a prime number? (A) 4 (B) 7 (C) 9 (D) 12", "answer": "B"}
+{"id": "sqrt", "prompt": "Simplify \\sqrt{8} / 2.", "answer": "\\sqrt{2}"}
