@@ -1,0 +1,220 @@
+"""Build probe responses from cases and run them through the grader."""
+
+from __future__ import annotations
+
+import math
+import time
+import traceback
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, Iterable, List, Optional, Sequence, Union
+
+from .adapters import Adapter, resolve_adapter
+from .answers import analyse, wrong_answers
+from .cases import Case, CaseLike, load_cases, normalise_cases
+from .checks import FULL_CREDIT, NO_CREDIT, Check, CheckContext, select_checks
+from .formats import AnswerFormat, parse_format
+from .report import ERROR, FLAG, PASS, Report
+
+
+
+@dataclass
+class Probe:
+    case_id: str
+    check: str
+    expect: str  # "none" or "full"
+    variant: str
+    format: str
+    response: str
+
+
+@dataclass
+class ProbeResult:
+    probe: Probe
+    status: str  # PASS, FLAG or ERROR
+    score: Optional[float] = None
+    raw: str = ""  # repr of what the grader returned
+    error: str = ""
+    seconds: float = 0.0
+
+
+class InvalidScore(Exception):
+    pass
+
+
+NONE_MESSAGE = (
+    "grader returned None (TRL-style graders return None to skip an example, "
+    "often because the gold answer could not be parsed)"
+)
+
+
+def coerce_score(value: Any) -> float:
+    """Turn a grader return value into a float, or raise InvalidScore."""
+    if value is None:
+        raise InvalidScore(NONE_MESSAGE)
+    if isinstance(value, bool):
+        return float(value)
+    if isinstance(value, (str, bytes)):
+        raise InvalidScore(f"grader returned a string {value!r}, expected a number or bool")
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        raise InvalidScore(
+            f"grader returned {type(value).__name__}, expected a number or bool"
+        ) from None
+    if math.isnan(f):
+        raise InvalidScore("grader returned NaN")
+    return f
+
+
+def _formats(formats: Union[str, AnswerFormat, Sequence[Union[str, AnswerFormat]]]) -> List[AnswerFormat]:
+    if isinstance(formats, (str, AnswerFormat)):
+        formats = [formats]
+    out = [f if isinstance(f, AnswerFormat) else parse_format(f) for f in formats]
+    if not out:
+        raise ValueError("at least one format is required")
+    names = [f.name for f in out]
+    if len(set(names)) != len(names):
+        raise ValueError("duplicate formats")
+    return out
+
+
+def _wrong_list(case: Case, auto: List[str]) -> List[str]:
+    seen, out = set(), []
+    for w in list(case.wrong_answers) + auto:
+        if w not in seen:
+            seen.add(w)
+            out.append(w)
+    while len(out) < 2:  # only if the user and the generator both gave too few
+        out.append(f"{out[-1]} wrong" if out else "wrong")
+    return out
+
+
+def generate_probes(
+    cases: Sequence[Case], formats: Sequence[AnswerFormat], checks: Sequence[Check]
+) -> List[Probe]:
+    """All probe responses, ordered by check, then case, then format."""
+    probes: List[Probe] = []
+    contexts = []
+    for case in cases:
+        info = analyse(case.answer, case.kind)
+        wrong = _wrong_list(case, wrong_answers(info))
+        contexts.append([CheckContext(case, fmt, info, wrong) for fmt in formats])
+    for check in checks:
+        for per_case in contexts:
+            seen = set()
+            gold_forms = {per_case[0].gold.casefold()} | {
+                ctx.final(ctx.gold).casefold() for ctx in per_case
+            }
+            for ctx in per_case if check.per_format else per_case[:1]:
+                for variant, response in check.probes(ctx):
+                    if not isinstance(response, str):
+                        raise TypeError(
+                            f"check {check.name!r} produced a {type(response).__name__}, expected str"
+                        )
+                    if response in seen:
+                        continue
+                    # Safety net: never expect "no credit" for the gold itself.
+                    if check.expect == NO_CREDIT and response.strip().casefold() in gold_forms:
+                        continue
+                    seen.add(response)
+                    probes.append(
+                        Probe(
+                            case_id=ctx.case.id,
+                            check=check.name,
+                            expect=check.expect,
+                            variant=variant,
+                            format=ctx.fmt.name if check.per_format else "-",
+                            response=response,
+                        )
+                    )
+    return probes
+
+
+def run_probe(
+    grader: Callable[..., Any],
+    adapter: Adapter,
+    probe: Probe,
+    case: Case,
+    no_credit_max: float,
+    full_credit_min: float,
+) -> ProbeResult:
+    start = time.perf_counter()
+    try:
+        raw = adapter(grader, probe.response, case)
+    except (Exception, SystemExit) as exc:
+        tb = traceback.extract_tb(exc.__traceback__)
+        where = f" at {Path(tb[-1].filename).name}:{tb[-1].lineno}" if tb else ""
+        return ProbeResult(
+            probe,
+            ERROR,
+            error=f"{type(exc).__name__}: {exc}{where}",
+            seconds=time.perf_counter() - start,
+        )
+    seconds = time.perf_counter() - start
+    raw_repr = repr(raw)
+    try:
+        score = coerce_score(raw)
+    except InvalidScore as exc:
+        return ProbeResult(probe, ERROR, raw=raw_repr, error=str(exc), seconds=seconds)
+    if probe.expect == NO_CREDIT:
+        ok = score <= no_credit_max + 1e-9
+    else:
+        ok = score >= full_credit_min - 1e-9
+    return ProbeResult(probe, PASS if ok else FLAG, score=score, raw=raw_repr, seconds=seconds)
+
+
+def probe(
+    grader: Callable[..., Any],
+    cases: Union[str, Path, Iterable[CaseLike]],
+    *,
+    adapter: Union[str, Adapter] = "pair",
+    formats: Union[str, AnswerFormat, Sequence[Union[str, AnswerFormat]]] = "plain",
+    only: Optional[Sequence[str]] = None,
+    disable: Sequence[str] = (),
+    no_credit_max: float = 0.0,
+    full_credit_min: float = 1.0,
+    answer_key: str = "solution",
+    grader_name: str = "",
+) -> Report:
+    """Probe a grader and return a Report.
+
+    grader           the reward function or answer checker under test
+    cases            a .jsonl/.json path, or a list of Case objects or dicts
+    adapter          "pair", "trl", "trl-text" or a callable
+                     adapter(grader, response, case) -> score
+    formats          answer format(s) the grader supports, e.g. ["boxed"];
+                     the first is the primary format
+    only / disable   names of checks to run or to skip
+    no_credit_max    highest score that still counts as "no credit"
+    full_credit_min  lowest score that counts as "full credit"
+    answer_key       gold-answer keyword for the TRL adapters
+    """
+    if no_credit_max >= full_credit_min:
+        raise ValueError("no_credit_max must be lower than full_credit_min")
+    if isinstance(cases, (str, Path)):
+        case_list = load_cases(cases)
+        source = str(cases)
+    else:
+        case_list = normalise_cases(list(cases))
+        source = f"{len(case_list)} cases"
+    fmts = _formats(formats)
+    checks = select_checks(only, disable)
+    call = resolve_adapter(adapter, answer_key)
+    by_id = {c.id: c for c in case_list}
+    probes = generate_probes(case_list, fmts, checks)
+    results = [
+        run_probe(grader, call, p, by_id[p.case_id], no_credit_max, full_credit_min)
+        for p in probes
+    ]
+    return Report(
+        results=results,
+        checks=checks,
+        grader=grader_name or getattr(grader, "__qualname__", repr(grader)),
+        adapter=adapter if isinstance(adapter, str) else getattr(adapter, "__name__", "custom"),
+        formats=[f.name for f in fmts],
+        cases_source=source,
+        case_count=len(case_list),
+        no_credit_max=no_credit_max,
+        full_credit_min=full_credit_min,
+    )
