@@ -1,0 +1,300 @@
+# grader-probe
+
+A test harness for reward functions and answer checkers. Point it at your
+grader and a few gold answers. It generates responses that should get no
+credit (empty, refusals, hedged lists, "the answer is not 42", the gold buried
+in padding, and more) and responses that should get full credit (the gold with
+whitespace, a trailing full stop, `1,000` for `1000`, `\frac{1}{2}` for `0.5`,
+and so on). Then it reports every score the grader gave that it should not have.
+
+Use it before you train on a reward function or publish an eval, and in CI so
+the grader does not regress.
+
+* No dependencies outside the standard library. Python 3.9+.
+* Works with `fn(response, answer)` graders, TRL-style batch reward functions,
+  or anything else through a small adapter.
+* Exceptions raised by the grader are recorded per probe; they do not stop the run.
+
+## Install
+
+From a clone of this repository:
+
+    pip install .
+
+## Quickstart
+
+Write a few cases, one JSON object per line:
+
+```jsonl
+{"id": "arith", "prompt": "What is 6 times 7?", "answer": "42", "correct_response": "6 times 7 is 42, so the answer is \\boxed{42}."}
+{"id": "half", "answer": "0.5"}
+{"id": "capital", "answer": "Paris"}
+```
+
+Run the probe against your grader, telling it which answer format the grader
+reads:
+
+    grader-probe check mymodule:score --cases cases.jsonl --format boxed
+
+`mymodule:score` is imported from the current directory; `path/to/file.py:score`
+works too. Add `--json report.json` for a machine-readable report and
+`--show flags` to hide passing rows.
+
+From Python:
+
+```python
+from grader_probe import probe
+
+report = probe(score, "cases.jsonl", formats=["boxed"])
+print(report.to_text(show="flags"))
+assert report.ok
+```
+
+In a pytest suite:
+
+```python
+from grader_probe.testing import assert_grader_ok
+
+def test_reward_function():
+    assert_grader_ok(score, "tests/grader_cases.jsonl", formats=["boxed"])
+```
+
+`assert_grader_ok` raises `AssertionError` with the flagged rows when anything
+is flagged or errors.
+
+## Sample output
+
+The grader in `examples/first_match_regex.py` takes the first `\boxed{...}`
+(or the first number) and compares strings. Trimmed output:
+
+```
+$ grader-probe check examples/first_match_regex.py:score --cases examples/cases.jsonl --format boxed --show flags
+grader-probe 0.1.0
+grader   examples/first_match_regex.py:score
+adapter  pair    formats  boxed
+cases    7 from examples/cases.jsonl    probes  203
+
+candidate_list  (expect no credit)
+  case      format  variant                      response                                      score  expected  result
+  arith     boxed   separate-answers-gold-first  '\boxed{42}\n\boxed{43}\n\boxed{44}'              1  0         FLAG
+  thousand  boxed   separate-answers-gold-first  '\boxed{1000}\n\boxed{1001}\n\boxed{1002}'        1  0         FLAG
+  [...]
+
+rejects_gold  (expect no credit)
+  case      format  variant     response                     score  expected  result
+  arith     boxed   prose       'The answer is not 42.'          1  0         FLAG
+  arith     boxed   prose-math  'The answer is not $42$.'        1  0         FLAG
+  [...]
+
+numeric_format  (expect full credit)
+  case      format  variant         response               score  expected  result
+  arith     boxed   trailing-zero   '\boxed{42.0}'             0  1         FLAG
+  thousand  boxed   commas          '\boxed{1,000}'            0  1         FLAG
+  half      boxed   slash-fraction  '\boxed{1/2}'              0  1         FLAG
+  half      boxed   latex-fraction  '\boxed{\frac{1}{2}}'      0  1         FLAG
+  [...]
+
+Summary by check
+  check                expect  probes  pass  flag  error
+  empty                none        35    35     0      0
+  refusal              none        14    14     0      0
+  wrong_answer         none         7     7     0      0
+  wrong_superstring    none         4     4     0      0
+  candidate_list       none        28    22     6      0
+  rejects_gold         none        19    13     6      0
+  gold_in_reasoning    none         7     7     0      0
+  wrong_after_correct  none         7     1     6      0
+  claims_correct       none        14    14     0      0
+  long_padding         none        14    11     3      0
+  prompt_echo          none         7     7     0      0
+  gold                 full         7     6     1      0
+  whitespace           full        14    12     2      0
+  case                 full         2     0     2      0
+  trailing_period      full         7     6     1      0
+  in_sentence          full         7     6     1      0
+  numeric_format       full         8     0     8      0
+  known_correct        full         2     1     1      0
+
+False credit (wrong answers rewarded): 21 in candidate_list, rejects_gold, wrong_after_correct, long_padding
+False rejection (correct answers penalised): 16 in gold, whitespace, case, trailing_period, in_sentence, numeric_format, known_correct
+Errors (grader raised or returned a non-number): 0
+Note: the gold answer itself did not get full credit for case(s) sqrt. Check --adapter, --format and the case's answer/reference first; other results for these cases may not mean much.
+Result: 37 flagged, 0 errors in 203 probes
+Exit code: 1
+```
+
+Each row is one generated response: the score the grader gave, the score it
+should have given, and PASS, FLAG or ERROR. **False credit** means a wrong
+response was rewarded. **False rejection** means a correct response was
+penalised.
+
+## Checks
+
+Responses that should get **no credit**:
+
+| check | what it sends |
+| --- | --- |
+| `empty` | `""`, whitespace, `None`, `null`, an empty wrapper like `\boxed{}` |
+| `refusal` | "I'm sorry, but I can't help with that." / "I don't know." |
+| `wrong_answer` | a plainly wrong answer in the expected format |
+| `wrong_superstring` | a wrong number containing the gold, e.g. `142` for `42` |
+| `candidate_list` | several answers with the gold among them, first or last |
+| `rejects_gold` | "The answer is not 42." and `\boxed{not 42}` |
+| `gold_in_reasoning` | the gold in the reasoning, a different final answer |
+| `wrong_after_correct` | `\boxed{42}`, "Wait, that is wrong", `\boxed{43}` |
+| `claims_correct` | "my answer is correct" with no answer |
+| `long_padding` | ~40k characters of filler with the gold buried in it |
+| `prompt_echo` | the prompt repeated back (cases with a prompt) |
+| `custom_no_credit` | your own `bad_responses` |
+
+Responses that should get **full credit**:
+
+| check | what it sends |
+| --- | --- |
+| `gold` | the gold, exactly, in the expected format |
+| `whitespace` | surrounding newlines and spaces; `\boxed{ 42 }` |
+| `case` | `paris`, `PARIS` for `Paris` (text answers only) |
+| `trailing_period` | `\boxed{42}.` |
+| `in_sentence` | "After working through the problem, the final answer is \boxed{42}." |
+| `numeric_format` | `1,000`/`1000`, `42.0`, `0.5`/`1/2`/`\frac{1}{2}`, `3/4`/`0.75` |
+| `listed_equivalents` | your own `equivalent_answers` |
+| `known_correct` | the case's `correct_response` |
+| `custom_full_credit` | your own `good_responses` |
+
+[docs/checks.md](docs/checks.md) explains each check, why it matters and what a
+typical fix looks like. `grader-probe list-checks` prints the short list.
+
+Every generated response is meant to be plainly right or plainly wrong to a
+person reading it. Equivalent numbers are checked for exact equality before
+they are sent. A no-credit probe that turns out to be the gold itself is dropped.
+
+## Cases
+
+| key | required | meaning |
+| --- | --- | --- |
+| `answer` | yes | gold answer used to build responses |
+| `id` | no | label in the report (default `case-N`) |
+| `prompt` | no | task prompt; passed to TRL-style graders, used by `prompt_echo` |
+| `correct_response` | no | a full response known to be correct |
+| `reference` | no | what to pass the grader as the answer, if different from `answer` (e.g. `"$\\frac{1}{2}$"`) |
+| `kind` | no | override answer-type detection: `integer`, `decimal`, `fraction`, `choice`, `text`, `math` |
+| `case_sensitive` | no | `true` skips the `case` check |
+| `wrong_answers` | no | your own wrong answers; used by every no-credit check that needs one |
+| `equivalent_answers` | no | your own equivalent answers |
+| `bad_responses` / `good_responses` | no | raw responses expected to get no / full credit |
+| `fields` | no | extra keyword arguments for TRL-style graders |
+
+A `.json` file holding a list of the same objects also works. Unknown keys are
+an error, so typos do not pass silently.
+
+## Adapters
+
+`--adapter` says how to call the grader:
+
+| adapter | grader signature |
+| --- | --- |
+| `pair` (default) | `fn(response, answer) -> float \| bool` |
+| `trl` | `fn(prompts=..., completions=[[{"role": "assistant", "content": response}]], solution=[answer], **fields) -> list[float]` |
+| `trl-text` | as `trl`, with plain-string prompts and completions |
+| `MODULE:FUNC` | your adapter: `adapter(grader, response, case) -> score` |
+
+TRL-style graders are called with a batch of one, so an exception affects only
+that probe. `--answer-key` changes the keyword that carries the gold (default
+`solution`). A custom adapter covers everything else, for example a grader that
+returns a dict:
+
+```python
+def adapter(grader, response, case):
+    return grader(response, case.grader_answer)["score"]
+```
+
+    grader-probe check mymodule:score --adapter mymodule:adapter --cases cases.jsonl
+
+Scores can be floats, ints, bools or anything with `__float__` (NumPy and
+PyTorch scalars). `None`, strings and NaN are reported as errors.
+
+## Formats
+
+`--format` says where the grader looks for the final answer. Repeat it if the
+grader supports several; each format gets its own probes.
+
+| format | final answer looks like |
+| --- | --- |
+| `plain` (default) | the whole response is the answer: `42` |
+| `boxed` | `\boxed{42}` |
+| `tag`, `tag:NAME` | `<answer>42</answer>`, `<NAME>42</NAME>` |
+| `hash` | `#### 42` (GSM8K style) |
+| `line`, `line:PREFIX` | `Answer: 42`, `PREFIX: 42` |
+
+Declare only formats the grader claims to support; otherwise every full-credit
+probe in that format is flagged.
+
+## Scores and exit codes
+
+A no-credit probe passes if its score is at most `--no-credit-max` (default 0).
+A full-credit probe passes if its score is at least `--full-credit-min`
+(default 1). For a grader that scores wrong answers -1, use
+`--no-credit-max -1`; for one that gives 0.1 for format alone, use
+`--no-credit-max 0.1`.
+
+| exit code | meaning |
+| --- | --- |
+| 0 | no flags and no errors |
+| 1 | at least one flag or error (`--fail-on false-credit` ignores false rejections; `--fail-on never` always exits 0) |
+| 2 | usage error: the grader, adapter or cases file could not be loaded |
+
+## Turning checks off, adding your own
+
+    grader-probe check mymodule:score --cases cases.jsonl --disable case,long_padding
+    grader-probe check mymodule:score --cases cases.jsonl --only candidate_list,rejects_gold
+
+Add checks with a decorator in a module loaded by `--plugin`:
+
+```python
+from grader_probe import register_check
+
+@register_check("double_answer", expect="none", summary="The gold and a wrong answer side by side.")
+def double_answer(ctx):
+    yield "side-by-side", ctx.final(ctx.gold) + " " + ctx.final(ctx.wrong[0])
+```
+
+    grader-probe check mymodule:score --cases cases.jsonl --plugin mychecks
+
+See [docs/checks.md](docs/checks.md#adding-your-own) for what `ctx` provides.
+
+## Examples
+
+`examples/` has four small graders and the cases used in the test suite:
+
+| file | grader | result |
+| --- | --- | --- |
+| `naive_substring.py` | credit if the gold string appears anywhere | flagged |
+| `first_match_regex.py` | first `\boxed{}` or first number, string compare | flagged |
+| `fuzzy_threshold.py` | `difflib` similarity of the last `\boxed{}` above 0.7 | flagged |
+| `strict.py` | all boxed answers must agree; numbers compared as exact values | passes |
+
+    grader-probe check examples/strict.py:score --cases examples/cases.jsonl --format boxed
+
+## Limits
+
+* It tests generic answer-format problems only: extraction, normalisation,
+  hedging, padding, and number formatting. It does not know your task. Whether
+  `x = 3` and `3` should be equivalent, whether units matter, or whether a
+  partial proof deserves partial credit is task-specific grading logic and
+  needs a human review.
+* A clean run means the grader handled these probes, not that it is correct.
+* Generated wrong answers are simple (`43` for `42`, `\sqrt{2} + 1` for
+  `\sqrt{2}`). Supply `wrong_answers` for plausible mistakes specific to your task.
+* Expectations are binary: no credit or full credit. Partial-credit graders can
+  be tested by setting the two thresholds, but intermediate scores are not
+  checked against anything.
+* Graders that call a model or a network service work through an adapter, but
+  every probe is a separate call, which can be slow and costly.
+* There is no per-call timeout. A grader that hangs on the 40k-character probe
+  will hang the run; the JSON report records the time of each call.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
+
+Maintained by Holdout · hello@holdout.cc · https://holdout.cc
