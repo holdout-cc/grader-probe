@@ -85,6 +85,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=1.0,
         help="lowest score that counts as full credit (default: 1)",
     )
+    check.add_argument(
+        "--timeout",
+        type=float,
+        default=10.0,
+        help="seconds each grader call may take before it is reported as an error; 0 disables (default: 10)",
+    )
     check.add_argument("--json", metavar="PATH", help="also write a JSON report to PATH")
     check.add_argument(
         "--show",
@@ -147,6 +153,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         full_credit_min=args.full_credit_min,
         answer_key=args.answer_key,
         grader_name=args.target,
+        timeout=args.timeout,
     )
     report.adapter = args.adapter
     code = report.exit_code(args.fail_on)

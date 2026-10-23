@@ -290,8 +290,10 @@ See [docs/checks.md](docs/checks.md#adding-your-own) for what `ctx` provides.
   checked against anything.
 * Graders that call a model or a network service work through an adapter, but
   every probe is a separate call, which can be slow and costly.
-* There is no per-call timeout. A grader that hangs on the 40k-character probe
-  will hang the run; the JSON report records the time of each call.
+* Each grader call has a time limit (`--timeout`, default 10 seconds; `0`
+  disables it). A call that runs over is reported as an error and abandoned:
+  Python cannot stop a running thread, so it keeps running in the background
+  until it returns or the run ends. The JSON report records the time of each call.
 
 ## License
 

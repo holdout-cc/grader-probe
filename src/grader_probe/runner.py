@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import threading
 import time
 import traceback
 from dataclasses import dataclass
@@ -40,6 +41,40 @@ class ProbeResult:
 
 class InvalidScore(Exception):
     pass
+
+
+DEFAULT_TIMEOUT = 10.0
+
+
+class _Timeout(Exception):
+    pass
+
+
+def _call_with_timeout(fn: Callable[[], Any], timeout: Optional[float]) -> Any:
+    """Run fn() and return its result, raising _Timeout if it takes longer than `timeout` seconds.
+
+    The call runs in a daemon thread. Python cannot stop a running thread, so a timed-out call is
+    abandoned, not killed: it keeps running in the background until it returns or the process exits.
+    A timeout of None or 0 runs the call directly, with no limit.
+    """
+    if not timeout:
+        return fn()
+    box: dict = {}
+
+    def target() -> None:
+        try:
+            box["value"] = fn()
+        except BaseException as exc:  # re-raised in the caller's thread
+            box["error"] = exc
+
+    worker = threading.Thread(target=target, name="grader-probe-call", daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if worker.is_alive():
+        raise _Timeout(f"grader did not return within {timeout:g}s (the call was abandoned, not stopped)")
+    if "error" in box:
+        raise box["error"]
+    return box["value"]
 
 
 NONE_MESSAGE = (
@@ -138,10 +173,13 @@ def run_probe(
     case: Case,
     no_credit_max: float,
     full_credit_min: float,
+    timeout: Optional[float] = DEFAULT_TIMEOUT,
 ) -> ProbeResult:
     start = time.perf_counter()
     try:
-        raw = adapter(grader, probe.response, case)
+        raw = _call_with_timeout(lambda: adapter(grader, probe.response, case), timeout)
+    except _Timeout as exc:
+        return ProbeResult(probe, ERROR, error=str(exc), seconds=time.perf_counter() - start)
     except (Exception, SystemExit) as exc:
         tb = traceback.extract_tb(exc.__traceback__)
         where = f" at {Path(tb[-1].filename).name}:{tb[-1].lineno}" if tb else ""
@@ -176,6 +214,7 @@ def probe(
     full_credit_min: float = 1.0,
     answer_key: str = "solution",
     grader_name: str = "",
+    timeout: Optional[float] = DEFAULT_TIMEOUT,
 ) -> Report:
     """Probe a grader and return a Report.
 
@@ -189,7 +228,11 @@ def probe(
     no_credit_max    highest score that still counts as "no credit"
     full_credit_min  lowest score that counts as "full credit"
     answer_key       gold-answer keyword for the TRL adapters
+    timeout          seconds each grader call may take before it is reported as an
+                     error; None or 0 disables the limit
     """
+    if timeout is not None and timeout < 0:
+        raise ValueError("timeout must be 0 or more")
     if no_credit_max >= full_credit_min:
         raise ValueError("no_credit_max must be lower than full_credit_min")
     if isinstance(cases, (str, Path)):
@@ -204,7 +247,7 @@ def probe(
     by_id = {c.id: c for c in case_list}
     probes = generate_probes(case_list, fmts, checks)
     results = [
-        run_probe(grader, call, p, by_id[p.case_id], no_credit_max, full_credit_min)
+        run_probe(grader, call, p, by_id[p.case_id], no_credit_max, full_credit_min, timeout)
         for p in probes
     ]
     return Report(
