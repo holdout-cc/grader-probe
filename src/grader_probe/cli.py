@@ -125,7 +125,7 @@ def cmd_list_checks(args: argparse.Namespace) -> int:
             if c.expect == expect:
                 print(f"  {c.name:<20} {c.summary}")
         print()
-    print("Details, reasons and typical fixes: docs/checks.md")
+    print("Details, reasons and typical fixes: https://github.com/holdout-cc/grader-probe/blob/main/docs/checks.md")
     return 0
 
 
