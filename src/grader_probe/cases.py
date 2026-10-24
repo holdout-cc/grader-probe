@@ -160,7 +160,7 @@ def _describe_control(path: str, text: str, index: int) -> str:
     word = letter + "".join(itertools.takewhile(str.isalpha, text[index + 1 :])) if letter else ""
     if len(word) > 1:  # e.g. "\boxed" read as a backspace followed by "oxed"
         message += f"; did you mean \\\\{word}?"
-    return message + " Escape the backslash: \\\\ in JSON, or use a raw string in Python."
+    return message + ("" if message.endswith("?") else ".") + " Escape the backslash: \\\\ in JSON, or use a raw string in Python."
 
 
 def control_character_warnings(case: Case) -> List[str]:

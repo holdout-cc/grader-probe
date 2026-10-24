@@ -93,7 +93,7 @@ def test_unescaped_backslash_warns_with_case_field_and_character(tmp_path):
     assert "case 2 (line 3), id 'arith'" in first
     assert 'field "correct_response"' in first
     assert "U+0008 (backspace)" in first and "'oxed{42}.'" in first
-    assert "did you mean \\\\boxed?" in first
+    assert "did you mean \\\\boxed? Escape the backslash" in first
     assert 'field "wrong_answers[0]"' in second
     assert "U+000C (form feed)" in second and "did you mean \\\\frac?" in second
 
@@ -106,6 +106,7 @@ def test_control_characters_in_nested_fields_and_python_dicts():
     assert 'field "fields.meta.tags[0]"' in message
     assert "U+0007 (bell) at the end" in message
     assert "did you mean" not in message  # no letters follow, so no guess
+    assert "at the end. Escape the backslash" in message
 
 
 def test_newline_tab_and_carriage_return_do_not_warn(tmp_path, recwarn):
