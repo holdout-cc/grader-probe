@@ -298,6 +298,15 @@ See [docs/checks.md](docs/checks.md#adding-your-own) for what `ctx` provides.
 
     grader-probe check examples/strict.py:score --cases examples/cases.jsonl --format boxed
 
+## Real grader bugs
+
+[docs/corpus-coverage.md](docs/corpus-coverage.md) records which cases of
+[grader-bug-corpus](https://github.com/holdout-cc/grader-bug-corpus) the
+checks flag. Four of its 15 cases are answer checkers: grader-probe flags
+three of them (one only when told the scorer's tolerance) and part of the
+fourth. The other eleven are environment bugs, such as test execution, log
+scraping and aggregation, which a reward-function prober cannot see.
+
 ## Limits
 
 * It tests generic answer-format problems only: extraction, normalisation,
