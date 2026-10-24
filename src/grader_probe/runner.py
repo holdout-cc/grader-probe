@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import sys
 import threading
 import time
 import traceback
@@ -50,31 +51,53 @@ class _Timeout(Exception):
     pass
 
 
-def _call_with_timeout(fn: Callable[[], Any], timeout: Optional[float]) -> Any:
-    """Run fn() and return its result, raising _Timeout if it takes longer than `timeout` seconds.
+def _call_with_timeout(
+    fn: Callable[[], Any], timeout: Optional[float], on_overrun: Optional[Callable[[], None]] = None
+) -> Any:
+    """Run fn() on the calling thread and return its result, or raise _Timeout if it took
+    longer than `timeout` seconds.
 
-    The call runs in a daemon thread. Python cannot stop a running thread, so a timed-out call is
-    abandoned, not killed: it keeps running in the background until it returns or the process exits.
-    A timeout of None or 0 runs the call directly, with no limit.
+    The call is never moved to another thread, so a grader that sets its own timeout with
+    signal.alarm/SIGALRM works as it does when called directly. The limit is checked, not
+    enforced: Python cannot safely stop a running call, so a call that runs over is reported
+    when it returns and its result is discarded. If it is still running when the limit
+    passes, a watchdog thread calls on_overrun() once, so the user can see which probe is
+    slow. A timeout of None or 0 disables the limit.
     """
     if not timeout:
         return fn()
-    box: dict = {}
+    watchdog = None
+    if on_overrun is not None:
+        watchdog = threading.Timer(timeout, on_overrun)
+        watchdog.daemon = True
+        watchdog.name = "grader-probe-watchdog"
+        watchdog.start()
+    start = time.perf_counter()
+    try:
+        value = fn()
+    finally:
+        if watchdog is not None:
+            watchdog.cancel()
+    elapsed = time.perf_counter() - start
+    if elapsed > timeout:
+        raise _Timeout(f"grader took {elapsed:.3g}s, over the {timeout:g}s limit (result discarded)")
+    return value
 
-    def target() -> None:
+
+def _overrun_notice(probe: "Probe", timeout: float) -> Callable[[], None]:
+    def notice() -> None:
         try:
-            box["value"] = fn()
-        except BaseException as exc:  # re-raised in the caller's thread
-            box["error"] = exc
+            sys.stderr.write(
+                f"grader-probe: a grader call has run for more than {timeout:g}s "
+                f"(case {probe.case_id}, check {probe.check}, variant {probe.variant}). "
+                "It cannot be stopped and will be reported as an error when it returns; "
+                "press Ctrl-C to abort the run.\n"
+            )
+            sys.stderr.flush()
+        except Exception:  # pragma: no cover - never let the notice break a run
+            pass
 
-    worker = threading.Thread(target=target, name="grader-probe-call", daemon=True)
-    worker.start()
-    worker.join(timeout)
-    if worker.is_alive():
-        raise _Timeout(f"grader did not return within {timeout:g}s (the call was abandoned, not stopped)")
-    if "error" in box:
-        raise box["error"]
-    return box["value"]
+    return notice
 
 
 NONE_MESSAGE = (
@@ -179,7 +202,11 @@ def run_probe(
 ) -> ProbeResult:
     start = time.perf_counter()
     try:
-        raw = _call_with_timeout(lambda: adapter(grader, probe.response, case), timeout)
+        raw = _call_with_timeout(
+            lambda: adapter(grader, probe.response, case),
+            timeout,
+            _overrun_notice(probe, timeout) if timeout else None,
+        )
     except _Timeout as exc:
         return ProbeResult(probe, ERROR, error=str(exc), seconds=time.perf_counter() - start)
     except (Exception, SystemExit) as exc:

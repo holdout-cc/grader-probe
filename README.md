@@ -324,9 +324,16 @@ scraping and aggregation, which a reward-function prober cannot see.
 * Graders that call a model or a network service work through an adapter, but
   every probe is a separate call, which can be slow and costly.
 * Each grader call has a time limit (`--timeout`, default 10 seconds; `0`
-  disables it). A call that runs over is reported as an error and abandoned:
-  Python cannot stop a running thread, so it keeps running in the background
-  until it returns or the run ends. The JSON report records the time of each call.
+  disables it). The limit is checked, not enforced: Python cannot safely stop
+  a running call, so a call that runs over is reported as an error when it
+  returns, and its score is discarded. If a call is still running when the
+  limit passes, grader-probe prints which probe it is on stderr; a call that
+  never returns holds up the run until you press Ctrl-C. The JSON report
+  records the time of each call.
+* Each call runs on the calling thread, not in a worker thread, so a grader
+  that sets its own timeout with `signal.alarm`/`SIGALRM` (math-verify does)
+  works as it does in training. Signals work only on the main thread, so from
+  Python call `probe()` from the main thread for such graders.
 
 ## License
 

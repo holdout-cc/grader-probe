@@ -36,9 +36,11 @@ First release. Standard library only, Python 3.9 to 3.13. The distribution is
 * **Python API and pytest helper.** `grader_probe.probe()` returns a `Report`
   with text and JSON output; `grader_probe.testing.assert_grader_ok()` fails a
   test with the flagged rows. Extra checks can be added with `register_check`.
-* **Per-call timeout.** Each grader call has a time limit (`--timeout`,
-  default 10 seconds, `0` disables). A call that runs over is reported as an
-  error, and the JSON report records the time of each call.
+* **Per-call time limit.** Each grader call is timed against a limit
+  (`--timeout`, default 10 seconds, `0` disables). A call that runs over is
+  reported as an error, a call still running at the limit is named on stderr,
+  and the JSON report records the time of each call. Calls run on the calling
+  thread, so graders that use `signal.alarm` for their own timeouts work.
 * **Control-character warning.** Loading cases warns when a string field
   contains a control character other than a newline, tab or carriage return,
   naming the case, the field and the character. The usual cause is an
@@ -60,8 +62,13 @@ First release. Standard library only, Python 3.9 to 3.13. The distribution is
   task-specific mistakes.
 * Expectations are binary. Partial-credit graders can be run by setting the
   two thresholds, but intermediate scores are not checked.
-* A timed-out call is abandoned, not stopped: Python cannot kill a thread, so
-  it keeps running in the background until it returns or the run ends.
+* The time limit is checked, not enforced. Python cannot safely stop a
+  running call, so a call that never returns holds up the run until you press
+  Ctrl-C; grader-probe prints which probe it is on.
+* Each call runs on the calling thread, not in a worker thread, so a grader
+  that sets its own timeout with `signal.alarm`/`SIGALRM` works as usual.
+  Signals work only on the main thread, so from Python call `probe()` from the
+  main thread for such graders.
 * Every probe is a separate grader call, which can be slow and costly for
   graders that call a model or a network service.
 * The control-character warning cannot catch backslashes that JSON turns
