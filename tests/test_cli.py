@@ -120,3 +120,16 @@ def test_python_dash_m_entry_point():
         capture_output=True, text=True, cwd=ROOT, env={**__import__("os").environ, "PYTHONPATH": str(ROOT / "src")},
     )
     assert proc.returncode == 0 and "grader-probe 0.1.0" in proc.stdout
+
+
+def test_control_character_warning_goes_to_stderr(capsys, tmp_path):
+    cases = tmp_path / "c.jsonl"
+    cases.write_text('{"id": "arith", "answer": "42", "correct_response": "\\boxed{42}"}\n', encoding="utf-8")
+    code, out, err = run(
+        capsys, "check", f"{EXAMPLES / 'strict.py'}:score", "--cases", str(cases),
+        "--format", "boxed", "--only", "gold",
+    )
+    assert code == 0 and "Result: no flags" in out
+    assert "grader-probe: warning:" in err
+    assert "case 1 (line 1), id 'arith'" in err and "did you mean \\\\boxed?" in err
+    assert "grader-probe: warning" not in out

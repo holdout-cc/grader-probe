@@ -195,6 +195,21 @@ they are sent. A no-credit probe that turns out to be the gold itself is dropped
 A `.json` file holding a list of the same objects also works. Unknown keys are
 an error, so typos do not pass silently.
 
+grader-probe warns when a string in a case contains a control character other
+than a newline, tab or carriage return. The usual cause is a LaTeX backslash
+that JSON reads as an escape: `"\boxed{42}"` is a backspace followed by
+`oxed{42}`, and `"\frac{1}{2}"` starts with a form feed. Write the backslash
+twice, as in `"\\boxed{42}"`. The warning names the case, the field and the
+character, and does not stop the run:
+
+```
+grader-probe: warning: cases.jsonl, case 1 (line 1), id 'arith': field "correct_response" contains U+0008 (backspace) before 'oxed{42}.'; did you mean \\boxed? Escape the backslash: \\ in JSON, or use a raw string in Python.
+```
+
+From Python it is a `grader_probe.CaseWarning`. The check cannot catch every
+unescaped backslash: `"\times"`, `"\neq"` and `"\right"` turn into a tab, a
+newline and a carriage return, which are allowed, so look for those by hand.
+
 ## Adapters
 
 `--adapter` says how to call the grader:

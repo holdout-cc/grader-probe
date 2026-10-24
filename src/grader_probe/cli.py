@@ -9,12 +9,13 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import warnings
 from pathlib import Path
 from typing import List, Optional
 
 from . import __version__
 from .adapters import BUILTIN_ADAPTERS
-from .cases import CaseError
+from .cases import CaseError, CaseWarning
 from .checks import all_checks
 from .formats import FORMAT_KINDS
 from .loader import LoadError, load_module, load_object
@@ -142,19 +143,26 @@ def cmd_check(args: argparse.Namespace) -> int:
         adapter = load_object(adapter)
         if not callable(adapter):
             raise LoadError(f"{args.adapter} is not callable")
-    report = probe(
-        grader,
-        args.cases,
-        adapter=adapter,
-        formats=args.formats or ["plain"],
-        only=_split(args.only) or None,
-        disable=_split(args.disable),
-        no_credit_max=args.no_credit_max,
-        full_credit_min=args.full_credit_min,
-        answer_key=args.answer_key,
-        grader_name=args.target,
-        timeout=args.timeout,
-    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", CaseWarning)
+        report = probe(
+            grader,
+            args.cases,
+            adapter=adapter,
+            formats=args.formats or ["plain"],
+            only=_split(args.only) or None,
+            disable=_split(args.disable),
+            no_credit_max=args.no_credit_max,
+            full_credit_min=args.full_credit_min,
+            answer_key=args.answer_key,
+            grader_name=args.target,
+            timeout=args.timeout,
+        )
+    for w in caught:
+        if issubclass(w.category, CaseWarning):
+            print(f"grader-probe: warning: {w.message}", file=sys.stderr)
+        else:  # warnings raised by the grader itself: show them as usual
+            warnings.showwarning(w.message, w.category, w.filename, w.lineno, w.file, w.line)
     report.adapter = args.adapter
     code = report.exit_code(args.fail_on)
     print(report.to_text(show=args.show))

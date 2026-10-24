@@ -4,7 +4,7 @@ __version__ = "0.1.0"
 
 from .adapters import make_trl_adapter, pair_adapter  # noqa: E402
 from .answers import analyse, classify, parse_number  # noqa: E402
-from .cases import Case, CaseError, load_cases  # noqa: E402
+from .cases import Case, CaseError, CaseWarning, load_cases  # noqa: E402
 from .checks import (  # noqa: E402
     FULL_CREDIT,
     NO_CREDIT,
@@ -25,6 +25,7 @@ __all__ = [
     "AnswerFormat",
     "Case",
     "CaseError",
+    "CaseWarning",
     "Check",
     "CheckContext",
     "FULL_CREDIT",

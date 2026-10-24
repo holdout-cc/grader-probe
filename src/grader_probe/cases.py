@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import itertools
 import json
+import unicodedata
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Union
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple, Union
 
 from .answers import KINDS, analyse
 
@@ -25,6 +28,10 @@ ALLOWED_KEYS = (
 
 class CaseError(ValueError):
     """A case file or case dict is malformed."""
+
+
+class CaseWarning(UserWarning):
+    """A case loaded, but part of it looks like a mistake."""
 
 
 @dataclass
@@ -117,6 +124,61 @@ class Case:
 
 CaseLike = Union[Case, Dict[str, Any]]
 
+# Newline, tab and carriage return are ordinary characters in a response or prompt.
+_ALLOWED_CONTROL = frozenset("\n\t\r")
+_CONTROL_NAMES = {
+    "\x00": "null",
+    "\x07": "bell",
+    "\b": "backspace",
+    "\x0b": "vertical tab",
+    "\f": "form feed",
+    "\x1b": "escape",
+    "\x7f": "delete",
+}
+# Control characters that JSON or Python make from a backslash and a letter.
+_ESCAPE_LETTERS = {"\b": "b", "\f": "f", "\x07": "a", "\x0b": "v"}
+
+
+def _strings(value: Any, path: str) -> Iterator[Tuple[str, str]]:
+    if isinstance(value, str):
+        yield path, value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from _strings(item, f"{path}.{key}")
+    elif isinstance(value, (list, tuple)):
+        for i, item in enumerate(value):
+            yield from _strings(item, f"{path}[{i}]")
+
+
+def _describe_control(path: str, text: str, index: int) -> str:
+    ch = text[index]
+    name = _CONTROL_NAMES.get(ch) or unicodedata.name(ch, "control character").lower()
+    after = text[index + 1 : index + 13]
+    where = f" before {after!r}" if after else " at the end"
+    message = f"field \"{path}\" contains U+{ord(ch):04X} ({name}){where}"
+    letter = _ESCAPE_LETTERS.get(ch, "")
+    word = letter + "".join(itertools.takewhile(str.isalpha, text[index + 1 :])) if letter else ""
+    if len(word) > 1:  # e.g. "\boxed" read as a backspace followed by "oxed"
+        message += f"; did you mean \\\\{word}?"
+    return message + " Escape the backslash: \\\\ in JSON, or use a raw string in Python."
+
+
+def control_character_warnings(case: Case) -> List[str]:
+    """Messages for string fields of `case` that contain a control character other
+    than newline, tab or carriage return; at most one message per field.
+
+    The usual cause is an unescaped LaTeX backslash in JSON: "\\boxed{42}" is read
+    as a backspace followed by "oxed{42}".
+    """
+    messages = []
+    for name in ALLOWED_KEYS:
+        for path, text in _strings(getattr(case, name), name):
+            for i, ch in enumerate(text):
+                if ch not in _ALLOWED_CONTROL and unicodedata.category(ch) == "Cc":
+                    messages.append(_describe_control(path, text, i))
+                    break
+    return messages
+
 
 def load_cases(path: Union[str, Path]) -> List[Case]:
     """Load cases from a .jsonl file (one object per line) or a .json list.
@@ -169,6 +231,9 @@ def normalise_cases(items: Iterable[Any], source: str = "cases") -> List[Case]:
             analyse(case.answer, case.kind)
         except ValueError as exc:
             raise CaseError(f"{source}, {label}: {exc}") from None
+        where = f"case {index}" if label == f"item {index}" else f"case {index} ({label})"
+        for message in control_character_warnings(case):
+            warnings.warn(f"{source}, {where}, id {case.id!r}: {message}", CaseWarning, stacklevel=3)
         cases.append(case)
     if not cases:
         raise CaseError(f"{source}: no cases found")
