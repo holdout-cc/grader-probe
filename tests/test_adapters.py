@@ -138,10 +138,43 @@ def test_coerce_score_numpy_like():
     assert coerce_score(Scalar()) == 0.5
 
 
-@pytest.mark.parametrize("value", [None, "1", b"1", [1.0], {"score": 1}, math.nan])
+@pytest.mark.parametrize("value", [None, "1", b"1", [1.0], {"score": 1}, math.nan, math.inf, -math.inf])
 def test_coerce_score_rejects(value):
     with pytest.raises(InvalidScore):
         coerce_score(value)
+
+
+def test_coerce_score_rejects_non_finite_float_like():
+    class Scalar:
+        def __float__(self):
+            return math.inf
+
+    with pytest.raises(InvalidScore, match="finite"):
+        coerce_score(Scalar())
+
+
+@pytest.mark.parametrize("value", [math.inf, -math.inf, math.nan])
+def test_non_finite_scores_never_pass(value):
+    # inf would otherwise pass every full-credit probe and -inf every no-credit probe.
+    report = probe(lambda r, a: value, CASES, only=["gold", "wrong_answer"])
+    assert report.results and all(r.status == "ERROR" and r.score is None for r in report.results)
+    assert not report.ok
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"no_credit_max": math.nan},
+        {"no_credit_max": -math.inf},
+        {"full_credit_min": math.inf},
+        {"full_credit_min": math.nan},
+        {"timeout": math.inf},
+        {"timeout": math.nan},
+    ],
+)
+def test_non_finite_thresholds_and_timeouts_rejected(kwargs):
+    with pytest.raises(ValueError, match="finite"):
+        probe(lambda r, a: 1.0, CASES, only=["gold"], **kwargs)
 
 
 def test_none_return_is_an_error():

@@ -170,7 +170,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     if args.json:
         data = report.to_dict()
         data["exit_code"] = code
-        Path(args.json).write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        Path(args.json).write_text(json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
     return code
 
 

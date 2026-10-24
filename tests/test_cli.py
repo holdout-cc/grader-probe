@@ -133,3 +133,39 @@ def test_control_character_warning_goes_to_stderr(capsys, tmp_path):
     assert "grader-probe: warning:" in err
     assert "case 1 (line 1), id 'arith'" in err and "did you mean \\\\boxed?" in err
     assert "grader-probe: warning" not in out
+
+
+def _strict_json(text):
+    def reject(constant):
+        raise AssertionError(f"non-standard JSON constant {constant}")
+
+    return json.loads(text, parse_constant=reject)
+
+
+def test_non_finite_scores_are_errors_and_json_stays_standard(capsys, tmp_path):
+    (tmp_path / "infgrader.py").write_text(
+        "def score(response, answer):\n"
+        "    return float('inf') if response.strip() == answer else float('-inf')\n",
+        encoding="utf-8",
+    )
+    report = tmp_path / "r.json"
+    code, out, _ = run(
+        capsys, "check", f"{tmp_path / 'infgrader.py'}:score", "--cases", str(CASES),
+        "--only", "gold,wrong_answer", "--json", str(report),
+    )
+    assert code == 1 and "PASS" not in out.split("Summary by check")[0]
+    data = _strict_json(report.read_text(encoding="utf-8"))
+    assert data["summary"]["ok"] is False
+    assert data["results"] and all(r["status"] == "ERROR" and r["score"] is None for r in data["results"])
+    assert all("finite" in r["error"] for r in data["results"])
+
+
+@pytest.mark.parametrize(
+    "flag, value",
+    [("--no-credit-max", "nan"), ("--no-credit-max", "-inf"), ("--full-credit-min", "inf"), ("--timeout", "inf"), ("--timeout", "nan")],
+)
+def test_non_finite_options_are_usage_errors(capsys, flag, value):
+    code, out, err = run(
+        capsys, "check", f"{EXAMPLES / 'strict.py'}:score", "--cases", str(CASES), "--only", "gold", f"{flag}={value}",
+    )
+    assert code == 2 and "finite" in err and out == ""

@@ -99,6 +99,8 @@ def coerce_score(value: Any) -> float:
         ) from None
     if math.isnan(f):
         raise InvalidScore("grader returned NaN")
+    if math.isinf(f):
+        raise InvalidScore(f"grader returned {f}, expected a finite number")
     return f
 
 
@@ -231,8 +233,11 @@ def probe(
     timeout          seconds each grader call may take before it is reported as an
                      error; None or 0 disables the limit
     """
-    if timeout is not None and timeout < 0:
-        raise ValueError("timeout must be 0 or more")
+    if timeout is not None and not (math.isfinite(timeout) and timeout >= 0):
+        raise ValueError("timeout must be a finite number, 0 or more")
+    for name, value in (("no_credit_max", no_credit_max), ("full_credit_min", full_credit_min)):
+        if not math.isfinite(value):
+            raise ValueError(f"{name} must be a finite number")
     if no_credit_max >= full_credit_min:
         raise ValueError("no_credit_max must be lower than full_credit_min")
     if isinstance(cases, (str, Path)):

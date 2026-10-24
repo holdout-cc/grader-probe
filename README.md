@@ -234,7 +234,8 @@ def adapter(grader, response, case):
     grader-probe check mymodule:score --adapter mymodule:adapter --cases cases.jsonl
 
 Scores can be floats, ints, bools or anything with `__float__` (NumPy and
-PyTorch scalars). `None`, strings and NaN are reported as errors.
+PyTorch scalars). `None`, strings, NaN and infinity are reported as errors,
+and non-finite thresholds or timeouts are rejected.
 
 ## Formats
 
