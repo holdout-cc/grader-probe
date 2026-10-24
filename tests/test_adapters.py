@@ -165,10 +165,26 @@ def test_overflowing_score_is_a_per_probe_error():
     assert not report.ok
 
 
-def test_unreprable_score_is_a_per_probe_error():
-    # repr() refuses ints over the int-str digit limit (Python 3.9.14+ / 3.11+); that must not abort the run.
+def test_huge_int_score_is_a_per_probe_error():
+    # repr() refuses ints over the int-str digit limit (Python 3.9.14+ / 3.11+) and float() overflows;
+    # neither may abort the run. The probe is reported as an error.
     report = probe(lambda r, a: 10**5000, CASES, only=["gold"])
     assert report.results and all(r.status == "ERROR" for r in report.results)
+
+
+def test_broken_repr_with_valid_float_is_still_scored():
+    # repr() is only used to display the raw value. A score that converts to a valid float
+    # is scored normally; only its displayed value falls back to a placeholder.
+    class Score:
+        def __float__(self):
+            return 1.0
+
+        def __repr__(self):
+            raise RuntimeError("broken repr")
+
+    report = probe(lambda r, a: Score(), CASES, only=["gold"])
+    assert report.results and all(r.status != "ERROR" and r.score == 1.0 for r in report.results)
+    assert all("repr failed" in r.raw for r in report.results)
 
 
 @pytest.mark.parametrize("value", [math.inf, -math.inf, math.nan])
