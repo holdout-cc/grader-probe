@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "grader-probe"
+name = "holdout-grader-probe"
 version = "0.1.0"
 description = "Test reward functions and answer checkers for false credit and false rejection."
 readme = "README.md"
@@ -27,6 +27,8 @@ test = ["pytest>=7"]
 
 [project.urls]
 Homepage = "https://holdout.cc"
+Repository = "https://github.com/holdout-cc/grader-probe"
+Issues = "https://github.com/holdout-cc/grader-probe/issues"
 
 [project.scripts]
 grader-probe = "grader_probe.cli:main"

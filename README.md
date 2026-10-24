@@ -17,9 +17,17 @@ the grader does not regress.
 
 ## Install
 
-From a clone of this repository:
+    pip install holdout-grader-probe
 
-    pip install .
+It is not on PyPI yet. Until it is, install it from git:
+
+    pip install git+https://github.com/holdout-cc/grader-probe
+
+or run `pip install .` in a clone of this repository.
+
+The distribution is called `holdout-grader-probe` because `graderprobe` on
+PyPI is an unrelated project. The import package is still `grader_probe` and
+the command is still `grader-probe`.
 
 ## Quickstart
 
