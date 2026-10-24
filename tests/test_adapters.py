@@ -153,6 +153,18 @@ def test_coerce_score_rejects_non_finite_float_like():
         coerce_score(Scalar())
 
 
+def test_coerce_score_rejects_overflowing_int():
+    with pytest.raises(InvalidScore, match="too large"):
+        coerce_score(10**1000)
+
+
+def test_overflowing_score_is_a_per_probe_error():
+    # A huge int used to raise OverflowError and abort the whole run.
+    report = probe(lambda r, a: 10**1000, CASES, only=["gold", "wrong_answer"])
+    assert report.results and all(r.status == "ERROR" and r.score is None for r in report.results)
+    assert not report.ok
+
+
 @pytest.mark.parametrize("value", [math.inf, -math.inf, math.nan])
 def test_non_finite_scores_never_pass(value):
     # inf would otherwise pass every full-credit probe and -inf every no-credit probe.

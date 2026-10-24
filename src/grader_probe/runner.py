@@ -120,6 +120,8 @@ def coerce_score(value: Any) -> float:
         raise InvalidScore(
             f"grader returned {type(value).__name__}, expected a number or bool"
         ) from None
+    except OverflowError:
+        raise InvalidScore("grader returned a number too large for a float, expected a finite number") from None
     if math.isnan(f):
         raise InvalidScore("grader returned NaN")
     if math.isinf(f):
