@@ -21,8 +21,9 @@ First release. Standard library only, Python 3.9 to 3.13. The distribution is
 * **Adapters.** `pair` for `fn(response, answer)`, `trl` and `trl-text` for
   TRL-style batch reward functions (called with a batch of one), and custom
   `adapter(grader, response, case)` functions. Scores can be floats, ints,
-  bools or anything with `__float__`; `None`, strings, NaN and infinity are
-  errors (as are numbers too large for a float), and non-finite thresholds or timeouts are rejected.
+  bools or anything with `__float__`; `None`, strings, NaN, infinity and
+  numbers too large for a float are errors, and non-finite thresholds or
+  timeouts are rejected.
   Exceptions raised by the grader are recorded per probe and do not stop the
   run.
 * **Cases.** JSONL or a JSON list, with optional prompt, reference, known

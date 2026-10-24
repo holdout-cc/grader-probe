@@ -221,7 +221,10 @@ def run_probe(
             seconds=time.perf_counter() - start,
         )
     seconds = time.perf_counter() - start
-    raw_repr = repr(raw)
+    try:
+        raw_repr = repr(raw)
+    except Exception:  # e.g. ints over sys.get_int_max_str_digits(), or a broken __repr__
+        raw_repr = f"<{type(raw).__name__}: repr failed>"
     try:
         score = coerce_score(raw)
     except InvalidScore as exc:

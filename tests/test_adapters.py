@@ -165,6 +165,12 @@ def test_overflowing_score_is_a_per_probe_error():
     assert not report.ok
 
 
+def test_unreprable_score_is_a_per_probe_error():
+    # repr() refuses ints over the int-str digit limit (Python 3.9.14+ / 3.11+); that must not abort the run.
+    report = probe(lambda r, a: 10**5000, CASES, only=["gold"])
+    assert report.results and all(r.status == "ERROR" for r in report.results)
+
+
 @pytest.mark.parametrize("value", [math.inf, -math.inf, math.nan])
 def test_non_finite_scores_never_pass(value):
     # inf would otherwise pass every full-credit probe and -inf every no-credit probe.
