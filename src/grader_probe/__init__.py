@@ -2,7 +2,13 @@
 
 __version__ = "0.1.0"
 
-from .adapters import make_trl_adapter, pair_adapter  # noqa: E402
+from .adapters import (  # noqa: E402
+    gold_first_adapter,
+    make_trl_adapter,
+    make_verifiers_adapter,
+    make_verl_adapter,
+    pair_adapter,
+)
 from .answers import analyse, classify, parse_number  # noqa: E402
 from .cases import Case, CaseError, CaseWarning, load_cases  # noqa: E402
 from .checks import (  # noqa: E402
@@ -39,9 +45,12 @@ __all__ = [
     "coerce_score",
     "generate_probes",
     "get_check",
+    "gold_first_adapter",
     "load_cases",
     "load_object",
     "make_trl_adapter",
+    "make_verifiers_adapter",
+    "make_verl_adapter",
     "pair_adapter",
     "parse_format",
     "parse_number",

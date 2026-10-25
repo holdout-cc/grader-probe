@@ -254,8 +254,8 @@ def probe(
 
     grader           the reward function or answer checker under test
     cases            a .jsonl/.json path, or a list of Case objects or dicts
-    adapter          "pair", "trl", "trl-text" or a callable
-                     adapter(grader, response, case) -> score
+    adapter          "pair", "gold-first", "trl", "trl-text", "verl", "verifiers",
+                     "verifiers-chat" or a callable adapter(grader, response, case) -> score
     formats          answer format(s) the grader supports, e.g. ["boxed"];
                      the first is the primary format
     only / disable   names of checks to run or to skip

@@ -40,7 +40,7 @@ class Case:
 
     answer              gold answer used to build responses (required)
     id                  label used in the report (default: case-N)
-    prompt              the task prompt, passed to TRL-style graders
+    prompt              the task prompt, passed by the trl and verifiers adapters
     correct_response    a full response known to be correct
     reference           value passed to the grader as the answer, if it
                         differs from `answer` (e.g. "$\\frac{1}{2}$")
@@ -50,7 +50,7 @@ class Case:
     equivalent_answers  your own equivalent answers, expected to get full credit
     bad_responses       raw responses expected to get no credit
     good_responses      raw responses expected to get full credit
-    fields              extra keyword arguments for TRL-style graders
+    fields              extra keyword arguments for the trl, verl and verifiers adapters
     """
 
     answer: str

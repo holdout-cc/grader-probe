@@ -11,8 +11,9 @@ Use it before you train on a reward function or publish an eval, and in CI so
 the grader does not regress.
 
 * No dependencies outside the standard library. Python 3.9+.
-* Works with `fn(response, answer)` graders, TRL-style batch reward functions,
-  or anything else through a small adapter.
+* Works with `fn(response, answer)` and `fn(answer, response)` graders,
+  TRL-, veRL- and verifiers-style reward functions, or anything else through a
+  small adapter.
 * Exceptions raised by the grader are recorded per probe; they do not stop the run.
 
 ## Install
@@ -190,7 +191,7 @@ they are sent. A no-credit probe that turns out to be the gold itself is dropped
 | --- | --- | --- |
 | `answer` | yes | gold answer used to build responses |
 | `id` | no | label in the report (default `case-N`) |
-| `prompt` | no | task prompt; passed to TRL-style graders, used by `prompt_echo` |
+| `prompt` | no | task prompt; passed by the `trl` and `verifiers` adapters, used by `prompt_echo` |
 | `correct_response` | no | a full response known to be correct |
 | `reference` | no | what to pass the grader as the answer, if different from `answer` (e.g. `"$\\frac{1}{2}$"`) |
 | `kind` | no | override answer-type detection: `integer`, `decimal`, `fraction`, `choice`, `text`, `math` |
@@ -198,7 +199,7 @@ they are sent. A no-credit probe that turns out to be the gold itself is dropped
 | `wrong_answers` | no | your own wrong answers; used by every no-credit check that needs one |
 | `equivalent_answers` | no | your own equivalent answers |
 | `bad_responses` / `good_responses` | no | raw responses expected to get no / full credit |
-| `fields` | no | extra keyword arguments for TRL-style graders |
+| `fields` | no | extra keyword arguments for the `trl`, `verl` and `verifiers` adapters |
 
 A `.json` file holding a list of the same objects also works. Unknown keys are
 an error, so typos do not pass silently.
@@ -225,18 +226,74 @@ newline and a carriage return, which are allowed, so look for those by hand.
 | adapter | grader signature |
 | --- | --- |
 | `pair` (default) | `fn(response, answer) -> float \| bool` |
+| `gold-first` | `fn(answer, response) -> float \| bool` |
 | `trl` | `fn(prompts=..., completions=[[{"role": "assistant", "content": response}]], solution=[answer], **fields) -> list[float]` |
 | `trl-text` | as `trl`, with plain-string prompts and completions |
+| `verl` | `fn(data_source=..., solution_str=response, ground_truth=answer, extra_info={...}) -> float \| {"score": float, ...}` |
+| `verifiers` | `fn(completion=response, answer=answer, ...) -> float`, sync or async |
+| `verifiers-chat` | as `verifiers`, with `completion=[{"role": "assistant", "content": response}]` |
 | `MODULE:FUNC` | your adapter: `adapter(grader, response, case) -> score` |
+
+The `trl`, `verl` and `verifiers` adapters follow the way those libraries
+call reward functions, as described here. grader-probe does not import them
+and is not tested against them, so check the signature against the version
+you use.
 
 TRL-style graders are called with a batch of one, so an exception affects only
 that probe. `--answer-key` changes the keyword that carries the gold (default
-`solution`). A custom adapter covers everything else, for example a grader that
-returns a dict:
+`solution`).
+
+**`gold-first`** is for graders that take the reference first, such as a
+wrapper around math-verify, whose `verify(gold, target)` takes parsed values:
+
+```python
+from math_verify import parse, verify
+
+def score(gold, pred):
+    return float(verify(parse(gold), parse(pred)))
+```
+
+    grader-probe check mymodule:score --adapter gold-first --cases cases.jsonl --format boxed
+
+**`verl`** calls a veRL-style `compute_score` with keyword arguments. A dict
+return is read through its `"score"` entry. `data_source` and `extra_info`
+come from the case's `fields` (defaults `""` and `{}`); any other field is
+passed as an extra keyword argument:
+
+```python
+def compute_score(data_source, solution_str, ground_truth, extra_info=None):
+    ...
+    return {"score": 1.0 if correct else 0.0, "pred": extracted}
+```
+
+```jsonl
+{"id": "q1", "answer": "72", "fields": {"data_source": "openai/gsm8k"}}
+```
+
+    grader-probe check my_reward.py:compute_score --adapter verl --cases cases.jsonl --format hash
+
+**`verifiers`** and **`verifiers-chat`** call reward functions shaped like the
+ones in Prime Intellect's `verifiers` rubrics. Keywords available are
+`completion`, `answer`, `prompt`, `state` (empty), `task` and `info` (from
+`fields`, defaults `"default"` and `{}`) and any other field; only the ones
+the function names are passed, or all of them if it takes `**kwargs`. An
+async function is run with `asyncio.run()`. Use `verifiers-chat` when the
+function expects chat messages:
+
+```python
+def correct_answer(completion, answer, **kwargs):
+    text = completion[-1]["content"]          # verifiers-chat
+    return 1.0 if extract_boxed(text) == answer else 0.0
+```
+
+    grader-probe check my_env.py:correct_answer --adapter verifiers-chat --cases cases.jsonl --format boxed
+
+A custom adapter covers everything else, for example a grader that returns a
+dict under another key:
 
 ```python
 def adapter(grader, response, case):
-    return grader(response, case.grader_answer)["score"]
+    return grader(response, case.grader_answer)["reward"]
 ```
 
     grader-probe check mymodule:score --adapter mymodule:adapter --cases cases.jsonl
