@@ -14,7 +14,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from .runner import ProbeResult
 
 PASS, FLAG, ERROR = "PASS", "FLAG", "ERROR"
-FAIL_ON = ("flag", "false-credit", "never")
+FAIL_ON = ("flag", "false-credit", "error", "never")
 JSON_RESPONSE_LIMIT = 2000
 MARKDOWN_ROW_LIMIT = 50
 JUNIT_GROUPS = ("probe", "check")
@@ -108,11 +108,17 @@ class Report:
         return not self.flags and not self.errors
 
     def exit_code(self, fail_on: str = "flag") -> int:
-        """0 if clean, 1 otherwise. fail_on: flag, false-credit or never."""
+        """0 if clean, 1 otherwise.
+
+        fail_on: "flag" (any flag or error), "false-credit" (false credit or
+        errors), "error" (grader errors only) or "never".
+        """
         if fail_on not in FAIL_ON:
             raise ValueError(f"fail_on must be one of {', '.join(FAIL_ON)}")
         if fail_on == "never":
             return 0
+        if fail_on == "error":
+            return 1 if self.errors else 0
         if self.errors or self.false_credit:
             return 1
         if fail_on == "flag" and self.false_rejection:

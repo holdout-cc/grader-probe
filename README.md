@@ -329,7 +329,7 @@ A full-credit probe passes if its score is at least `--full-credit-min`
 | exit code | meaning |
 | --- | --- |
 | 0 | no flags and no errors |
-| 1 | at least one flag or error (`--fail-on false-credit` ignores false rejections; `--fail-on never` always exits 0) |
+| 1 | at least one flag or error (`--fail-on false-credit` ignores false rejections; `--fail-on error` fails only when the grader raised or returned a non-number; `--fail-on never` always exits 0) |
 | 2 | usage error: the grader, adapter or cases file could not be loaded |
 
 ## Turning checks off, adding your own

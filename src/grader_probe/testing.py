@@ -19,7 +19,7 @@ def assert_grader_ok(grader: Any, cases: Any, *, fail_on: str = "flag", **kwargs
 
     Accepts the same keyword arguments as grader_probe.probe(). fail_on is
     "flag" (any flag or error fails), "false-credit" (only false credit or
-    errors fail) or "never". Returns the Report so you can make further
+    errors fail), "error" (only grader errors fail) or "never". Returns the Report so you can make further
     assertions on it.
     """
     report = probe(grader, cases, **kwargs)

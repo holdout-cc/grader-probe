@@ -117,7 +117,7 @@ def build_parser() -> argparse.ArgumentParser:
         choices=FAIL_ON,
         default="flag",
         help="exit 1 on any flag or error (flag), only on false credit or errors "
-        "(false-credit), or never (default: flag)",
+        "(false-credit), only on grader errors (error), or never (default: flag)",
     )
 
     lc = sub.add_parser("list-checks", help="list available checks")

@@ -111,7 +111,10 @@ def test_exceptions_are_reported_not_raised():
     assert "test_adapters.py" in errors[0].error  # location of the raise
     assert report.exit_code() == 1
     assert report.exit_code("false-credit") == 1
+    assert report.exit_code("error") == 1
     assert report.exit_code("never") == 0
+    with pytest.raises(ValueError):
+        report.exit_code("flags")
 
 
 def test_system_exit_in_grader_is_caught():

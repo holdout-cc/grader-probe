@@ -44,7 +44,12 @@ def test_fail_on_options(capsys):
     args = ["check", target, "--cases", str(CASES), "--format", "boxed", "--only", "numeric_format,case"]
     assert run(capsys, *args)[0] == 1
     assert run(capsys, *args, "--fail-on", "false-credit")[0] == 0
+    assert run(capsys, *args, "--fail-on", "error")[0] == 0
     assert run(capsys, *args, "--fail-on", "never")[0] == 0
+    # False credit fails false-credit but not error.
+    naive = ["check", f"{EXAMPLES / 'naive_substring.py'}:score", "--cases", str(CASES)]
+    assert run(capsys, *naive, "--fail-on", "false-credit")[0] == 1
+    assert run(capsys, *naive, "--fail-on", "error")[0] == 0
 
 
 def test_module_target_from_cwd(capsys, monkeypatch):
