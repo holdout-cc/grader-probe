@@ -169,3 +169,33 @@ def test_non_finite_options_are_usage_errors(capsys, flag, value):
         capsys, "check", f"{EXAMPLES / 'strict.py'}:score", "--cases", str(CASES), "--only", "gold", f"{flag}={value}",
     )
     assert code == 2 and "finite" in err and out == ""
+
+
+def test_markdown_and_junit_files(capsys, tmp_path):
+    md, junit = tmp_path / "r.md", tmp_path / "r.xml"
+    code, out, _ = run(
+        capsys, "check", f"{EXAMPLES / 'naive_substring.py'}:score", "--cases", str(CASES),
+        "--markdown", str(md), "--junit", str(junit), "--junit-group", "check",
+    )
+    assert code == 1
+    assert md.read_text(encoding="utf-8").startswith("## grader-probe: ")
+    import xml.etree.ElementTree as ET
+
+    root = ET.parse(str(junit)).getroot()
+    assert root.tag == "testsuites" and int(root.get("failures")) > 0
+
+
+def test_markdown_appends_to_github_step_summary(capsys, tmp_path, monkeypatch):
+    summary = tmp_path / "summary.md"
+    summary.write_text("# earlier step\n", encoding="utf-8")
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    code, _, _ = run(
+        capsys, "check", f"{EXAMPLES / 'strict.py'}:score", "--cases", str(CASES), "--format", "boxed",
+        "--markdown", str(summary),
+    )
+    text = summary.read_text(encoding="utf-8")
+    assert code == 0 and text.startswith("# earlier step\n## grader-probe: no flags")
+    other = tmp_path / "other.md"
+    other.write_text("old\n", encoding="utf-8")
+    run(capsys, "check", f"{EXAMPLES / 'strict.py'}:score", "--cases", str(CASES), "--format", "boxed", "--markdown", str(other))
+    assert not other.read_text(encoding="utf-8").startswith("old")

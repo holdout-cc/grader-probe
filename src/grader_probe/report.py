@@ -1,7 +1,9 @@
-"""Probe results, the text report and the JSON report."""
+"""Probe results and the text, JSON, Markdown and JUnit XML reports."""
 
 from __future__ import annotations
 
+import re
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Dict, List, Sequence
 
@@ -14,6 +16,32 @@ if TYPE_CHECKING:  # pragma: no cover
 PASS, FLAG, ERROR = "PASS", "FLAG", "ERROR"
 FAIL_ON = ("flag", "false-credit", "never")
 JSON_RESPONSE_LIMIT = 2000
+MARKDOWN_ROW_LIMIT = 50
+JUNIT_GROUPS = ("probe", "check")
+CHECKS_DOCS = "https://github.com/holdout-cc/grader-probe/blob/main/docs/checks.md"
+
+# Characters XML 1.0 cannot carry at all, not even escaped.
+_XML_ILLEGAL = re.compile("[^\t\n\r -퟿-�\U00010000-\U0010ffff]")
+_MD_SPECIAL = re.compile(r"([\\`*_\[\]<>|~#])")
+
+
+def _xml_text(text: str) -> str:
+    """Replace characters XML cannot hold (control characters, lone surrogates) with \\xNN escapes."""
+    return _XML_ILLEGAL.sub(lambda m: f"\\x{ord(m.group(0)):02x}", text)
+
+
+def _md_text(text: str) -> str:
+    """Plain text safe for a Markdown table cell."""
+    return _MD_SPECIAL.sub(r"\\\1", " ".join(text.split()))
+
+
+def _md_code(text: str) -> str:
+    """Inline code safe for a Markdown table cell, whatever backticks or pipes it holds."""
+    text = text.replace("\r", " ").replace("\n", " ")
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    fence = "`" * (longest + 1)
+    pad = " " if text.startswith("`") or text.endswith("`") else ""
+    return f"{fence}{pad}{text}{pad}{fence}".replace("|", "\\|")
 
 
 def preview(text: str, width: int = 44) -> str:
@@ -249,3 +277,198 @@ class Report:
             "checks": self.check_summary(),
             "results": results,
         }
+
+    # -- markdown -----------------------------------------------------------
+
+    def _outcome(self) -> str:
+        if self.ok:
+            return f"no flags in {len(self.results)} probes"
+        return f"{len(self.flags)} flagged, {len(self.errors)} errors in {len(self.results)} probes"
+
+    def _failure_kind(self, r: "ProbeResult") -> str:
+        if r.status == ERROR:
+            return "error"
+        return "false credit" if r.probe.expect == "none" else "false rejection"
+
+    def to_markdown(self, max_rows: int = MARKDOWN_ROW_LIMIT) -> str:
+        """GitHub-flavoured Markdown: counts, the summary by check, then the flagged and
+        errored probes (at most max_rows of them; passing probes are not listed)."""
+        out = [
+            f"## grader-probe: {self._outcome()}",
+            "",
+            f"Grader {_md_code(self.grader)}, adapter {_md_code(self.adapter)}, "
+            f"formats {_md_code(', '.join(self.formats))}, "
+            f"{self.case_count} cases from {_md_code(self.cases_source)}, grader-probe {__version__}.",
+            "",
+            "| result | probes |",
+            "| --- | ---: |",
+            f"| False credit (wrong answers rewarded) | {len(self.false_credit)} |",
+            f"| False rejection (correct answers penalised) | {len(self.false_rejection)} |",
+            f"| Errors (grader raised or returned a non-number) | {len(self.errors)} |",
+            f"| Passed | {sum(r.status == PASS for r in self.results)} |",
+        ]
+        bad_gold = self.gold_not_credited()
+        if bad_gold:
+            out += [
+                "",
+                "> **Note:** the gold answer itself did not get full credit for case(s) "
+                f"{', '.join(_md_code(c) for c in bad_gold)}. Check the adapter, the format and the "
+                "case's answer/reference first; other results for these cases may not mean much.",
+            ]
+        out += [
+            "",
+            "### Summary by check",
+            "",
+            "| check | expect | probes | pass | flag | error |",
+            "| --- | --- | ---: | ---: | ---: | ---: |",
+        ]
+        for s in self.check_summary():
+            if s["probes"]:
+                out.append(
+                    f"| {_md_code(s['check'])} | {s['expect']} | {s['probes']} | {s['passed']} "
+                    f"| {s['flagged']} | {s['errors']} |"
+                )
+        bad = [r for r in self.results if r.status != PASS]
+        if bad:
+            shown = bad[: max(0, max_rows)]
+            title = "### Flagged and errored probes"
+            if len(shown) < len(bad):
+                title += f" (first {len(shown)} of {len(bad)})"
+            out += [
+                "",
+                title,
+                "",
+                "| check | case | format | variant | response | score | expected | result |",
+                "| --- | --- | --- | --- | --- | ---: | ---: | --- |",
+            ]
+            for r in shown:
+                p = r.probe
+                result = self._failure_kind(r)
+                if r.status == ERROR:
+                    message = r.error if len(r.error) <= 120 else r.error[:117] + "..."
+                    result += ": " + _md_text(message)
+                out.append(
+                    f"| {_md_code(p.check)} | {_md_code(p.case_id)} | {_md_text(p.format)} "
+                    f"| {_md_text(p.variant)} | {_md_code(preview(p.response, 60))} "
+                    f"| {'-' if r.score is None else _num(r.score)} | {self.expected_label(p.expect)} "
+                    f"| {result} |"
+                )
+            if len(shown) < len(bad):
+                out += ["", f"{len(bad) - len(shown)} more not shown. Write a full report with `--json`."]
+        out += ["", f"What each check sends and typical fixes: [docs/checks.md]({CHECKS_DOCS})", ""]
+        return "\n".join(out)
+
+    # -- junit --------------------------------------------------------------
+
+    def to_junit(self, group: str = "probe") -> str:
+        """JUnit XML for CI test reporters. Flags are failures and grader errors are errors.
+
+        group="probe" gives one test case per probe, in one test suite per check;
+        group="check" gives one test case per check, failing if any of its probes did.
+        """
+        if group not in JUNIT_GROUPS:
+            raise ValueError(f"group must be one of {', '.join(JUNIT_GROUPS)}")
+        root = ET.Element("testsuites", name="grader-probe")
+        if group == "probe":
+            for check in self.checks:
+                rs = [r for r in self.results if r.probe.check == check.name]
+                if not rs:
+                    continue
+                suite = self._junit_suite(root, f"grader-probe.{check.name}", rs)
+                for r in rs:
+                    p = r.probe
+                    case = ET.SubElement(
+                        suite,
+                        "testcase",
+                        classname=_xml_text(f"grader-probe.{p.check}"),
+                        name=_xml_text(f"{p.case_id} [{p.format}] {p.variant}"),
+                        time=f"{r.seconds:.6f}",
+                    )
+                    if r.status == ERROR:
+                        el = ET.SubElement(case, "error", message=_xml_text(r.error), type="grader_error")
+                        el.text = _xml_text(self._junit_detail(r))
+                    elif r.status == FLAG:
+                        kind = self._failure_kind(r)
+                        el = ET.SubElement(
+                            case,
+                            "failure",
+                            message=f"{kind}: scored {_num(r.score or 0.0)}, expected {self.expected_label(p.expect)}",
+                            type=kind.replace(" ", "_"),
+                        )
+                        el.text = _xml_text(self._junit_detail(r))
+        else:
+            suite = self._junit_suite(root, "grader-probe", self.results)
+            failures = errors = 0
+            for check in self.checks:
+                rs = [r for r in self.results if r.probe.check == check.name]
+                if not rs:
+                    continue
+                case = ET.SubElement(
+                    suite,
+                    "testcase",
+                    classname="grader-probe",
+                    name=_xml_text(check.name),
+                    time=f"{sum(r.seconds for r in rs):.6f}",
+                )
+                bad = [r for r in rs if r.status != PASS]
+                if not bad:
+                    continue
+                n_err = sum(r.status == ERROR for r in bad)
+                n_flag = len(bad) - n_err
+                message = f"{n_flag} flagged, {n_err} errors in {len(rs)} probes"
+                tag = "error" if n_err else "failure"
+                if n_err:
+                    errors += 1
+                else:
+                    failures += 1
+                el = ET.SubElement(case, tag, message=message, type="grader_error" if n_err else "flagged")
+                el.text = _xml_text("\n\n".join(self._junit_detail(r, header=True) for r in bad))
+            # In this layout the suite counts test cases (checks), not probes.
+            suite.set("tests", str(len(suite.findall("testcase"))))
+            suite.set("failures", str(failures))
+            suite.set("errors", str(errors))
+        root.set("tests", str(sum(int(s.get("tests", "0")) for s in root)))
+        root.set("failures", str(sum(int(s.get("failures", "0")) for s in root)))
+        root.set("errors", str(sum(int(s.get("errors", "0")) for s in root)))
+        root.set("time", f"{sum(r.seconds for r in self.results):.6f}")
+        ET.indent(root)
+        body = ET.tostring(root, encoding="unicode")
+        return '<?xml version="1.0" encoding="UTF-8"?>\n' + body + "\n"
+
+    def _junit_suite(self, root: ET.Element, name: str, rs: List["ProbeResult"]) -> ET.Element:
+        suite = ET.SubElement(
+            root,
+            "testsuite",
+            name=_xml_text(name),
+            tests=str(len(rs)),
+            failures=str(sum(r.status == FLAG for r in rs)),
+            errors=str(sum(r.status == ERROR for r in rs)),
+            skipped="0",
+            time=f"{sum(r.seconds for r in rs):.6f}",
+        )
+        props = ET.SubElement(suite, "properties")
+        for key, value in (
+            ("grader", self.grader),
+            ("adapter", self.adapter),
+            ("formats", ", ".join(self.formats)),
+            ("cases", self.cases_source),
+            ("grader-probe", __version__),
+        ):
+            ET.SubElement(props, "property", name=key, value=_xml_text(value))
+        return suite
+
+    def _junit_detail(self, r: "ProbeResult", header: bool = False) -> str:
+        p = r.probe
+        text = p.response
+        if len(text) > JSON_RESPONSE_LIMIT:
+            text = text[:JSON_RESPONSE_LIMIT] + f"...[truncated, {len(p.response):,} chars]"
+        lines = []
+        if header:
+            lines.append(f"{p.case_id} [{p.format}] {p.variant}: {self._failure_kind(r)}")
+        lines.append(f"response: {text}")
+        lines.append(f"score: {'-' if r.score is None else _num(r.score)}, expected {self.expected_label(p.expect)}")
+        if r.raw:
+            lines.append(f"returned: {r.raw if len(r.raw) <= 500 else r.raw[:497] + '...'}")
+        if r.error:
+            lines.append(f"error: {r.error}")
+        return "\n".join(lines)

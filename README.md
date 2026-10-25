@@ -49,6 +49,13 @@ reads:
 works too. Add `--json report.json` for a machine-readable report and
 `--show flags` to hide passing rows.
 
+For CI, `--markdown PATH` writes a GitHub-flavoured summary (counts, a table
+by check, then the flagged and errored probes; it appends when PATH is
+`$GITHUB_STEP_SUMMARY`), and `--junit PATH` writes JUnit XML that CI test
+reporters read: one test case per probe, flags as failures and grader
+exceptions as errors (`--junit-group check` gives one test case per check).
+From Python they are `report.to_markdown()` and `report.to_junit()`.
+
 From Python:
 
 ```python

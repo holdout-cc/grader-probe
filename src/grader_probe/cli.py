@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import warnings
 from pathlib import Path
@@ -19,7 +20,7 @@ from .cases import CaseError, CaseWarning
 from .checks import all_checks
 from .formats import FORMAT_KINDS
 from .loader import LoadError, load_module, load_object
-from .report import FAIL_ON
+from .report import FAIL_ON, JUNIT_GROUPS
 from .runner import probe
 
 USAGE_ERROR = 2
@@ -93,6 +94,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="seconds each grader call may take before it is reported as an error; 0 disables (default: 10)",
     )
     check.add_argument("--json", metavar="PATH", help="also write a JSON report to PATH")
+    check.add_argument(
+        "--markdown",
+        metavar="PATH",
+        help="also write a Markdown report (summary and flagged probes) to PATH, e.g. $GITHUB_STEP_SUMMARY",
+    )
+    check.add_argument("--junit", metavar="PATH", help="also write a JUnit XML report to PATH")
+    check.add_argument(
+        "--junit-group",
+        choices=JUNIT_GROUPS,
+        default="probe",
+        help="JUnit test case per probe or per check (default: probe)",
+    )
     check.add_argument(
         "--show",
         choices=("all", "flags"),
@@ -171,7 +184,19 @@ def cmd_check(args: argparse.Namespace) -> int:
         data = report.to_dict()
         data["exit_code"] = code
         Path(args.json).write_text(json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False) + "\n", encoding="utf-8")
+    if args.markdown:
+        _write_markdown(args.markdown, report.to_markdown())
+    if args.junit:
+        Path(args.junit).write_text(report.to_junit(group=args.junit_group), encoding="utf-8")
     return code
+
+
+def _write_markdown(path: str, text: str) -> None:
+    """Write the Markdown report, appending if PATH is $GITHUB_STEP_SUMMARY, which other steps share."""
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    append = bool(summary) and Path(path).resolve() == Path(summary).resolve()
+    with open(path, "a" if append else "w", encoding="utf-8") as f:
+        f.write(text)
 
 
 def main(argv: Optional[List[str]] = None) -> int:

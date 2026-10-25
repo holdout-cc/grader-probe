@@ -2,7 +2,9 @@ import json
 import re
 from pathlib import Path
 
-from grader_probe import all_checks, probe
+import pytest
+
+from grader_probe import CaseWarning, all_checks, probe
 from grader_probe.report import preview
 
 from conftest import CASES, example
@@ -67,3 +69,135 @@ def test_gold_not_credited_note():
     assert report.to_dict()["summary"]["gold_not_credited"][0] == "arith"
     clean = probe(example("strict"), CASES, formats="boxed", only=["gold"])
     assert clean.gold_not_credited() == [] and "Note:" not in clean.to_text()
+
+
+# -- markdown -------------------------------------------------------------------
+
+
+def _table_rows(markdown, header_start):
+    lines = markdown.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith(header_start))
+    rows = []
+    for line in lines[start:]:
+        if not line.startswith("|"):
+            break
+        rows.append(line)
+    return rows
+
+
+def _cells(row):
+    # Split on pipes that are not escaped.
+    return re.split(r"(?<!\\)\|", row)[1:-1]
+
+
+def test_markdown_report_layout():
+    report = probe(example("first_match_regex"), CASES, formats="boxed")
+    md = report.to_markdown()
+    assert md.startswith(f"## grader-probe: {len(report.flags)} flagged, 0 errors in {len(report.results)} probes")
+    assert "| False credit (wrong answers rewarded) | %d |" % len(report.false_credit) in md
+    assert "### Summary by check" in md and "### Flagged and errored probes" in md
+    assert "docs/checks.md" in md
+    flagged = _table_rows(md, "| check | case |")
+    assert len(flagged) == 2 + len(report.flags)  # header, divider, one row per flag
+    assert any("false credit" in row for row in flagged) and any("false rejection" in row for row in flagged)
+    assert "PASS" not in md
+    summary = _table_rows(md, "| check | expect |")
+    assert len(summary) == 2 + sum(1 for s in report.check_summary() if s["probes"])
+
+
+def test_markdown_report_clean_run_has_no_flag_table():
+    md = probe(example("strict"), CASES, formats="boxed").to_markdown()
+    assert md.startswith("## grader-probe: no flags in ")
+    assert "Flagged and errored" not in md and "Note:" not in md
+
+
+def test_markdown_report_truncates_rows():
+    report = probe(example("naive_substring"), CASES)
+    bad = len(report.flags) + len(report.errors)
+    md = report.to_markdown(max_rows=5)
+    assert f"(first 5 of {bad})" in md
+    assert len(_table_rows(md, "| check | case |")) == 7
+    assert f"{bad - 5} more not shown" in md
+
+
+def test_markdown_report_escapes_cells():
+    cases = [{"id": "a|b", "answer": "42", "bad_responses": ["x | y `z` <b>bold</b>\nnext", "``"]}]
+    report = probe(lambda r, a: 1.0, cases, only=["custom_no_credit"])
+    md = report.to_markdown()
+    rows = _table_rows(md, "| check | case |")
+    assert len(rows) == 4
+    for row in rows:
+        assert len(_cells(row)) == 8, row
+    assert "\\|" in rows[2] and "\\n" in rows[2] and "\n" not in rows[2]
+
+
+def test_markdown_report_shows_errors_and_gold_note():
+    def broken(response, answer):
+        raise RuntimeError("bad | input")
+
+    md = probe(broken, CASES, only=["gold"]).to_markdown()
+    assert "error: RuntimeError: bad \\| input" in md
+    assert "**Note:** the gold answer itself did not get full credit" in md
+
+
+# -- junit ----------------------------------------------------------------------
+
+
+def _parse(xml_text):
+    import xml.etree.ElementTree as ET
+
+    assert xml_text.startswith('<?xml version="1.0" encoding="UTF-8"?>')
+    return ET.fromstring(xml_text.encode("utf-8"))
+
+
+def test_junit_per_probe():
+    report = probe(example("first_match_regex"), CASES, formats="boxed")
+    root = _parse(report.to_junit())
+    cases = root.findall("./testsuite/testcase")
+    assert len(cases) == len(report.results) == int(root.get("tests"))
+    assert len(root.findall(".//failure")) == len(report.flags) == int(root.get("failures"))
+    assert int(root.get("errors")) == 0
+    suites = {s.get("name") for s in root.findall("testsuite")}
+    assert "grader-probe.candidate_list" in suites
+    failure = root.find(".//testcase/failure")
+    assert failure.get("type") in ("false_credit", "false_rejection")
+    assert "response: " in failure.text and "expected" in failure.get("message")
+    props = {p.get("name"): p.get("value") for p in root.find("testsuite/properties")}
+    assert props["formats"] == "boxed" and props["adapter"] == "pair"
+
+
+def test_junit_per_check():
+    report = probe(example("first_match_regex"), CASES, formats="boxed")
+    root = _parse(report.to_junit(group="check"))
+    cases = root.findall("./testsuite/testcase")
+    with_probes = [s for s in report.check_summary() if s["probes"]]
+    assert len(cases) == len(with_probes) == int(root.get("tests"))
+    failed = {c.get("name") for c in cases if c.find("failure") is not None}
+    assert failed == {s["check"] for s in with_probes if s["flagged"]}
+    assert int(root.get("failures")) == len(failed)
+
+
+def test_junit_errors_and_unsafe_characters():
+    cases = [{"id": "c", "answer": "42", "bad_responses": ["back\x08space", "lone \ud800 surrogate", "<x>&amp;"]}]
+
+    def grader(response, answer):
+        if "space" in response:
+            raise ValueError("bad\x00value")
+        return 1.0
+
+    with pytest.warns(CaseWarning):  # the backspace is deliberate here
+        report = probe(grader, cases, only=["custom_no_credit"])
+    for group in ("probe", "check"):
+        xml_text = report.to_junit(group=group)
+        xml_text.encode("utf-8")  # no lone surrogates left
+        root = _parse(xml_text)
+        assert root.find(".//error") is not None
+    root = _parse(report.to_junit())
+    assert int(root.get("errors")) == 1 and int(root.get("failures")) == 2
+    assert "\\x08" in root.find(".//error").text and "\\x00" in root.find(".//error").get("message")
+
+
+def test_junit_group_validated():
+    report = probe(example("strict"), CASES, formats="boxed", only=["gold"])
+    with pytest.raises(ValueError):
+        report.to_junit(group="case")
