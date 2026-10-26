@@ -79,6 +79,23 @@ def test_reward_function():
 `assert_grader_ok` raises `AssertionError` with the flagged rows when anything
 is flagged or errors.
 
+As a [pre-commit](https://pre-commit.com) hook, with your own arguments:
+
+```yaml
+repos:
+  - repo: https://github.com/holdout-cc/grader-probe
+    rev: v0.2.0
+    hooks:
+      - id: grader-probe
+        args: [my_project/rewards.py:score, --cases, tests/grader_cases.jsonl, --format, boxed, --show, flags]
+        files: ^(my_project/rewards\.py|tests/grader_cases\.jsonl)$
+```
+
+The hook runs in its own virtual environment from the repository root, so
+the grader is imported from your checkout; list any packages it imports under
+`additional_dependencies`. `files` limits it to commits that touch the grader
+or its cases; leave it out to run on every commit.
+
 ## Sample output
 
 The grader in `examples/first_match_regex.py` takes the first `\boxed{...}`

@@ -1,0 +1,7 @@
+- id: grader-probe
+  name: grader-probe
+  description: Probe a reward function or answer checker for false credit and false rejection.
+  entry: grader-probe check
+  language: python
+  pass_filenames: false
+  require_serial: true
