@@ -62,8 +62,10 @@ inputs:
 
 outputs:
   exit-code:
-    description: Exit code of grader-probe check under fail-on (0 pass, 1 fail, 2 usage error).
-    value: ${{ steps.check.outputs.exit-code }}
+    description: >-
+      Exit code of grader-probe check under fail-on (0 pass, 1 fail), or 2 if it
+      could not run (bad input, grader/adapter/cases not loadable, or the install step failed).
+    value: ${{ steps.check.outputs.exit-code || steps.install.outputs.exit-code }}
   probes:
     description: Number of probes run.
     value: ${{ steps.check.outputs.probes }}
@@ -99,6 +101,7 @@ runs:
         python-version: ${{ inputs.python-version }}
 
     - name: Install grader-probe
+      id: install
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:

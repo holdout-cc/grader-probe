@@ -204,8 +204,15 @@ def test_bad_input_sets_outputs_and_summary(gh_env, capfd, inputs, message):
     assert not list((Path(env["RUNNER_TEMP"])).iterdir())  # nothing created
 
 
+def _assert_could_not_run_outputs(output):
+    outs = _outputs(output)
+    assert set(outs) == set(run.OUTPUTS)
+    assert outs["exit-code"] == "2"
+    assert all(outs[name] == "" for name in run.OUTPUTS if name != "exit-code")
+
+
 def test_bad_install_quoting_is_an_input_error(gh_env, capfd, monkeypatch):
-    env, summary, _ = gh_env
+    env, summary, output = gh_env
     env.update(GP_INSTALL="-e '.[test]")
     with pytest.raises(run.InputError, match="install input"):
         run.install_commands(env)
@@ -214,6 +221,37 @@ def test_bad_install_quoting_is_an_input_error(gh_env, capfd, monkeypatch):
     out, err = capfd.readouterr()
     assert "could not parse the install input" in out and "Traceback" not in err
     assert summary.read_text(encoding="utf-8").startswith("## grader-probe: could not run")
+    _assert_could_not_run_outputs(output)
+
+
+def test_failed_pip_install_sets_outputs(gh_env, capfd, monkeypatch):
+    env, summary, output = gh_env
+    env.update(GP_INSTALL="-r requirements.txt", GP_ACTION_PATH="/action")
+    calls = []
+
+    def call(cmd):
+        calls.append(cmd)
+        return 1
+
+    monkeypatch.setattr(run.subprocess, "call", call)
+    assert run.run_install(env) == 2
+    assert len(calls) == 1  # stops at the first failure
+    out, _ = capfd.readouterr()
+    assert "installing failed with exit code 1" in out
+    assert "requirements.txt" in summary.read_text(encoding="utf-8")
+    _assert_could_not_run_outputs(output)
+
+
+def test_successful_install_sets_no_outputs(gh_env, monkeypatch):
+    env, _, output = gh_env
+    monkeypatch.setattr(run.subprocess, "call", lambda cmd: 0)
+    assert run.run_install({**env, "GP_ACTION_PATH": "/action"}) == 0
+    assert output.read_text(encoding="utf-8") == ""  # the check step sets them
+
+
+def test_action_exit_code_falls_back_to_install_step():
+    assert "      id: install\n" in ACTION_YML
+    assert "value: ${{ steps.check.outputs.exit-code || steps.install.outputs.exit-code }}" in ACTION_YML
 
 
 @pytest.mark.parametrize("step, inputs", [("check", {"GP_ARGS": "--only 'gold"}), ("install", {"GP_INSTALL": '-r "x'})])
@@ -291,7 +329,7 @@ def test_example_workflow_and_ci_use_real_inputs():
     assert {"grader", "cases"} <= set(keys) and set(keys) <= inputs
     ci = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
     keys = _with_keys(ci, "./")
-    assert keys.count("grader") == 3 and set(keys) <= inputs
+    assert keys.count("grader") == 4 and set(keys) <= inputs
 
 
 def test_docs_list_every_input():

@@ -205,15 +205,18 @@ def run_check(env: Mapping[str, str]) -> int:
 
 
 def run_install(env: Mapping[str, str]) -> int:
+    """Install step. On failure it sets the outputs itself (exit-code=2, the rest
+    empty), because the check step that normally sets them will not run."""
     try:
         commands = install_commands(env)
     except InputError as exc:
-        return _could_not_run(env, str(exc), set_outputs=False)
+        return _could_not_run(env, str(exc))
     for cmd in commands:
         print("+ python " + " ".join(shlex.quote(c) for c in cmd[1:]), flush=True)
         code = subprocess.call(cmd)
         if code:
-            return code
+            shown = "python " + " ".join(shlex.quote(c) for c in cmd[1:])
+            return _could_not_run(env, f"installing failed with exit code {code}: {shown}")
     return 0
 
 

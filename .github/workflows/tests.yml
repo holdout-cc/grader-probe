@@ -54,6 +54,15 @@ jobs:
           cases: examples/cases.jsonl
           format: boxed
 
+      - name: Bad install input stops the action with exit-code 2
+        id: badinstall
+        continue-on-error: true
+        uses: ./
+        with:
+          grader: examples/strict.py:score
+          cases: examples/cases.jsonl
+          install: -e '.
+
       - name: Check the outputs
         env:
           STRICT_EXIT: ${{ steps.strict.outputs.exit-code }}
@@ -65,6 +74,9 @@ jobs:
           NAIVE_JUNIT: ${{ steps.naive.outputs.junit-report }}
           FAILING_OUTCOME: ${{ steps.failing.outcome }}
           FAILING_EXIT: ${{ steps.failing.outputs.exit-code }}
+          BADINSTALL_OUTCOME: ${{ steps.badinstall.outcome }}
+          BADINSTALL_EXIT: ${{ steps.badinstall.outputs.exit-code }}
+          BADINSTALL_JSON: ${{ steps.badinstall.outputs.json-report }}
         run: |
           set -x
           test "$STRICT_EXIT" = 0
@@ -76,3 +88,6 @@ jobs:
           python -c "import sys, xml.etree.ElementTree as ET; r = ET.parse(sys.argv[1]).getroot(); assert int(r.get('failures')) > 0" "$NAIVE_JUNIT"
           test "$FAILING_OUTCOME" = failure
           test "$FAILING_EXIT" = 1
+          test "$BADINSTALL_OUTCOME" = failure
+          test "$BADINSTALL_EXIT" = 2
+          test -z "$BADINSTALL_JSON"

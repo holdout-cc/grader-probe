@@ -45,7 +45,7 @@ environment) or keep the default.
 
 | output | meaning |
 | --- | --- |
-| `exit-code` | `0` pass, `1` fail under `fail-on`, `2` usage error (grader, adapter or cases could not be loaded) |
+| `exit-code` | `0` pass, `1` fail under `fail-on`, `2` could not run: an invalid input, a grader, adapter or cases file that could not be loaded, or a failed install step (bad `install` quoting, or `pip install` failing). On `2` every other output is empty, and the step summary says why |
 | `probes` | number of probes run |
 | `flagged` | false credit plus false rejection |
 | `false-credit` | wrong responses the grader rewarded |
