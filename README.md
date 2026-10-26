@@ -363,6 +363,8 @@ def correct_answer(completion, answer, **kwargs):
 
     grader-probe check my_env.py:correct_answer --adapter verifiers-chat --cases cases.jsonl --format boxed
 
+Reward functions that take verifiers' `parser` argument need a custom adapter.
+
 A custom adapter covers everything else, for example a grader that returns a
 dict under another key:
 
