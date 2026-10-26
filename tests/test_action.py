@@ -287,7 +287,7 @@ def _with_keys(workflow_text, uses):
 def test_example_workflow_and_ci_use_real_inputs():
     inputs = set(_inputs())
     example = (ROOT / "examples" / "github-workflow.yml").read_text(encoding="utf-8")
-    keys = _with_keys(example, "holdout-cc/grader-probe@v0")
+    keys = _with_keys(example, "holdout-cc/grader-probe@main")
     assert {"grader", "cases"} <= set(keys) and set(keys) <= inputs
     ci = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
     keys = _with_keys(ci, "./")
@@ -298,3 +298,18 @@ def test_docs_list_every_input():
     docs = (ROOT / "docs" / "github-action.md").read_text(encoding="utf-8")
     for name in _inputs():
         assert f"| `{name}` |" in docs, name
+
+
+# Refs that exist before the first release. docs/releasing.md says when to change them.
+RELEASED_REFS = {"main"}
+
+
+def test_copyable_examples_use_existing_refs():
+    files = ["README.md", "docs/github-action.md", "examples/github-workflow.yml"]
+    uses, revs = [], []
+    for name in files:
+        text = (ROOT / name).read_text(encoding="utf-8")
+        uses += re.findall(r"uses: holdout-cc/grader-probe@(\S+)", text)
+        revs += re.findall(r"^\s+rev: (\S+)", text, flags=re.M)
+    assert len(uses) == 4 and len(revs) == 1
+    assert set(uses) <= RELEASED_REFS and set(revs) <= RELEASED_REFS

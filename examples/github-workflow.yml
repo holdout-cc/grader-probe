@@ -18,7 +18,7 @@ jobs:
 
       - name: Probe the reward function
         id: probe
-        uses: holdout-cc/grader-probe@v0
+        uses: holdout-cc/grader-probe@main   # @v0 once the first release is out
         with:
           grader: my_project/rewards.py:accuracy_reward   # MODULE:FUNC or PATH.py:FUNC
           cases: tests/grader_cases.jsonl

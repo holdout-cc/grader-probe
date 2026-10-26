@@ -52,7 +52,7 @@ inputs:
     description: >-
       grader-probe to install. Empty (default) installs the action's own
       checkout; a release number such as 0.2.0 installs from PyPI; anything
-      else (v0.2.0, main, a commit SHA) installs that git ref.
+      else (main, a commit SHA, or a release tag once there is one) installs that git ref.
     required: false
     default: ""
   working-directory:

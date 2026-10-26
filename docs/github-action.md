@@ -7,7 +7,7 @@ Markdown report to the job's step summary and fails the step according to
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: holdout-cc/grader-probe@v0
+- uses: holdout-cc/grader-probe@main   # @v0 once the first release is out
   with:
     grader: my_project/rewards.py:accuracy_reward
     cases: tests/grader_cases.jsonl
@@ -30,7 +30,7 @@ A complete workflow is in
 | `args` | | extra arguments for `grader-probe check`, e.g. `--disable long_padding --timeout 30` |
 | `python-version` | `3.12` | Python to set up with `actions/setup-python`; empty to use the Python already on `PATH` (and the packages installed in it) |
 | `install` | | extra `pip install` arguments for your project and the grader's dependencies, e.g. `-e .` or `-r requirements.txt` |
-| `version` | | grader-probe to install. Empty installs the action's own checkout; a release number such as `0.2.0` installs that release from PyPI; anything else (`v0.2.0`, `main`, a commit SHA) installs that git ref |
+| `version` | | grader-probe to install. Empty installs the action's own checkout; a release number such as `0.2.0` installs that release from PyPI; anything else (`main`, a commit SHA, or a release tag such as `v0.2.0` once there is one) installs that git ref |
 | `working-directory` | `.` | directory to run in |
 
 The reports are written to `$RUNNER_TEMP`; do not pass `--json`,
@@ -56,7 +56,7 @@ environment) or keep the default.
 For example, to keep the reports as a build artifact:
 
 ```yaml
-- uses: holdout-cc/grader-probe@v0
+- uses: holdout-cc/grader-probe@main   # @v0 once the first release is out
   id: probe
   with:
     grader: rewards.py:score
@@ -81,19 +81,17 @@ do not apply with `args: --disable case,long_padding`, then move to
 
 ## Versions
 
-`@v0` is a moving tag that points at the latest 0.x release, so you get fixes
-without editing the workflow. Pin a release tag (`@v0.2.0`) or a commit SHA
-for fully reproducible runs. By default the action installs grader-probe from
-its own checkout, so the version you pin is the version that runs, whether or
-not it is on PyPI.
+There is no release yet, so the examples here use `@main`, which follows
+the default branch. Pin a commit SHA for fully reproducible runs.
 
-Maintainers: after publishing a release `v0.X.Y`, move the major tag:
+The first release will add two kinds of tag: release tags such as `v0.2.0`,
+and a moving `v0` tag that points at the latest 0.x release, so you get fixes
+without editing the workflow. Once they exist, use `@v0`, or a release tag or
+commit SHA to pin. By default the action installs grader-probe from its own
+checkout, so the version you pin is the version that runs, whether or not it
+is on PyPI.
 
-    git tag -f v0 v0.X.Y
-    git push -f origin v0
-
-Until the first release is tagged, use `holdout-cc/grader-probe@main` or a
-commit SHA.
+Maintainers: see [releasing.md](releasing.md) for moving the `v0` tag.
 
 ## Running the same check locally
 

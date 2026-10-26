@@ -7,7 +7,7 @@ signatures. Still standard library only, Python 3.9 to 3.13.
 
 ### Features
 
-* **GitHub Action.** `uses: holdout-cc/grader-probe@v0` with `grader`,
+* **GitHub Action.** `uses: holdout-cc/grader-probe@<ref>` with `grader`,
   `cases`, `format`, `adapter`, `show`, `fail-on`, `args`, `python-version`,
   `install`, `version` and `working-directory`. It installs grader-probe from
   the action's own checkout by default, writes the Markdown report to the

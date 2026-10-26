@@ -29,13 +29,22 @@ token is stored in the repository.
 2. Tag and publish a GitHub release named `vX.Y.Z`. The workflow checks that
    the tag matches the version, runs the tests, builds the sdist and wheel,
    runs `twine check` and uploads them.
-3. Move the Action's major tag so `holdout-cc/grader-probe@v0` users get the
-   release:
+3. Move (on the first release: create) the Action's major tag, so
+   `holdout-cc/grader-probe@v0` users get the release:
 
        git tag -f v0 vX.Y.Z
        git push -f origin v0
 
-To check a build locally:
+## After the first release
+
+Until there is a release, the copyable examples point at `main`: the Action
+as `holdout-cc/grader-probe@main` and the pre-commit hook as `rev: main`.
+Once `v0.2.0` and `v0` exist, switch them to `holdout-cc/grader-probe@v0`
+and `rev: v0.2.0` in README.md, docs/github-action.md and
+examples/github-workflow.yml, drop the "once the first release is out"
+comments, and add the tags to `RELEASED_REFS` in tests/test_action.py.
+
+## Checking a build locally
 
     python -m pip install build twine
     python -m build

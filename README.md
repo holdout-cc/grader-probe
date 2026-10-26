@@ -36,7 +36,7 @@ GitHub Actions workflow:
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: holdout-cc/grader-probe@v0
+- uses: holdout-cc/grader-probe@main     # @v0 once the first release is out
   with:
     grader: my_project/rewards.py:score   # MODULE:FUNC or PATH.py:FUNC
     cases: tests/grader_cases.jsonl
@@ -47,8 +47,9 @@ The step fails on any flag or grader error (`fail-on` changes that) and puts
 the report in the job summary. Inputs, outputs and versions are in
 [docs/github-action.md](docs/github-action.md), and
 [examples/github-workflow.yml](examples/github-workflow.yml) is a complete
-workflow. The `v0` tag is created with the first release; until then, use
-`holdout-cc/grader-probe@main` or a commit SHA.
+workflow. There is no release yet, so the examples use `@main`; pin a commit
+SHA for reproducible runs. The first release will create a `v0` tag that
+follows the latest 0.x release, and `@v0` is then the one to use.
 
 ## Install
 
@@ -119,7 +120,7 @@ As a [pre-commit](https://pre-commit.com) hook, with your own arguments:
 ```yaml
 repos:
   - repo: https://github.com/holdout-cc/grader-probe
-    rev: v0.2.0
+    rev: main   # no release yet; use a commit SHA, or v0.2.0 once released
     hooks:
       - id: grader-probe
         args: [my_project/rewards.py:score, --cases, tests/grader_cases.jsonl, --format, boxed, --show, flags]
@@ -129,7 +130,9 @@ repos:
 The hook runs in its own virtual environment from the repository root, so
 the grader is imported from your checkout; list any packages it imports under
 `additional_dependencies`. `files` limits it to commits that touch the grader
-or its cases; leave it out to run on every commit.
+or its cases; leave it out to run on every commit. pre-commit warns that
+`main` is a mutable reference; a commit SHA, or the `v0.2.0` tag that comes
+with the first release, avoids that.
 
 ## Sample output
 
