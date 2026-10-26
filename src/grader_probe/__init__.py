@@ -1,6 +1,6 @@
 """grader-probe: test reward functions and answer checkers before you train on them."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 from .adapters import (  # noqa: E402
     gold_first_adapter,

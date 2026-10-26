@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.2.0 (unreleased)
+
+Tools for running grader-probe in CI, and adapters for more reward-function
+signatures. Still standard library only, Python 3.9 to 3.13.
+
+### Features
+
+* **GitHub Action.** `uses: holdout-cc/grader-probe@v0` with `grader`,
+  `cases`, `format`, `adapter`, `show`, `fail-on`, `args`, `python-version`,
+  `install`, `version` and `working-directory`. It installs grader-probe from
+  the action's own checkout by default, writes the Markdown report to the
+  step summary, sets outputs with the counts and report paths, and uploads
+  nothing. See [docs/github-action.md](docs/github-action.md).
+* **Markdown and JUnit XML reports.** `--markdown PATH` (counts, a summary
+  by check and up to 50 flagged rows; appends to `$GITHUB_STEP_SUMMARY`) and
+  `--junit PATH` (one test case per probe, or per check with
+  `--junit-group check`; flags are failures, grader exceptions errors).
+  From Python: `Report.to_markdown()` and `Report.to_junit()`.
+* **Adapters.** `gold-first` for `fn(answer, response)`; `verl` for
+  veRL-style `compute_score(data_source, solution_str, ground_truth,
+  extra_info)` returning a number or a dict with `"score"`; `verifiers` and
+  `verifiers-chat` for `fn(completion, answer, **kwargs)` reward functions,
+  with the completion as a string or a list of chat messages, sync or async.
+  They describe the call grader-probe makes and are not tested against those
+  libraries.
+* **`--fail-on error`** fails only when the grader raises or returns a
+  non-number.
+* **pre-commit hook.** `.pre-commit-hooks.yaml` defines a `grader-probe` hook.
+* **Release workflow.** Publishing a GitHub release builds, checks and
+  uploads the sdist and wheel to PyPI with Trusted Publishing. See
+  [docs/releasing.md](docs/releasing.md).
+
 ## 0.1.0 (2026-10-24)
 
 First release. Standard library only, Python 3.9 to 3.13. The distribution is

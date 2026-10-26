@@ -4,7 +4,7 @@ import sys
 
 import pytest
 
-from grader_probe import unregister_check
+from grader_probe import __version__, unregister_check
 from grader_probe.cli import main
 
 from conftest import CASES, EXAMPLES, ROOT
@@ -124,7 +124,7 @@ def test_python_dash_m_entry_point():
         [sys.executable, "-m", "grader_probe", "--version"],
         capture_output=True, text=True, cwd=ROOT, env={**__import__("os").environ, "PYTHONPATH": str(ROOT / "src")},
     )
-    assert proc.returncode == 0 and "grader-probe 0.1.0" in proc.stdout
+    assert proc.returncode == 0 and f"grader-probe {__version__}" in proc.stdout
 
 
 def test_control_character_warning_goes_to_stderr(capsys, tmp_path):

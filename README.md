@@ -103,7 +103,7 @@ The grader in `examples/first_match_regex.py` takes the first `\boxed{...}`
 
 ```
 $ grader-probe check examples/first_match_regex.py:score --cases examples/cases.jsonl --format boxed --show flags
-grader-probe 0.1.0
+grader-probe 0.2.0
 grader   examples/first_match_regex.py:score
 adapter  pair    formats  boxed
 cases    7 from examples/cases.jsonl    probes  203
