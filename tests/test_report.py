@@ -62,6 +62,18 @@ def test_every_builtin_check_is_documented():
             assert f"`{check.name}`" in readme, check.name
 
 
+def test_readme_patterns_table_names_real_checks():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    section = readme.split("\n## Patterns\n", 1)[1].split("\n## ", 1)[0]
+    rows = [line for line in section.splitlines() if line.startswith("| [")]
+    assert len(rows) == 6
+    names = {c.name for c in all_checks()}
+    for row in rows:
+        assert re.search(r"\(https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/\d\d-[a-z-]+\)", row)
+        checks = re.findall(r"`([a-z_]+)`", row.split("|")[2])
+        assert checks and set(checks) <= names, row
+
+
 def test_gold_not_credited_note():
     report = probe(lambda r, a: 0.0, CASES, only=["gold", "wrong_answer"])
     assert report.gold_not_credited() == ["arith", "thousand", "half", "fraction", "capital", "choice", "sqrt"]

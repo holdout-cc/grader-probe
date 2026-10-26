@@ -1,11 +1,22 @@
 # grader-probe
 
+[![Tests](https://github.com/holdout-cc/grader-probe/actions/workflows/tests.yml/badge.svg)](https://github.com/holdout-cc/grader-probe/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 A test harness for reward functions and answer checkers. Point it at your
 grader and a few gold answers. It generates responses that should get no
-credit (empty, refusals, hedged lists, "the answer is not 42", the gold buried
-in padding, and more) and responses that should get full credit (the gold with
-whitespace, a trailing full stop, `1,000` for `1000`, `\frac{1}{2}` for `0.5`,
-and so on). Then it reports every score the grader gave that it should not have.
+credit and responses that should get full credit, runs them through the
+grader, and reports every score the grader got wrong:
+
+* **False credit**, wrong answers rewarded: empty responses and refusals,
+  hedged lists with the gold among them, "the answer is not 42", a draft
+  answer followed by a different final one, a wrong number that contains the
+  gold (`142` for `42`), the gold buried in ~40k characters of padding, "my
+  answer is correct" with no answer, the prompt echoed back.
+* **False rejection**, correct answers penalised: the gold with surrounding
+  whitespace, a trailing full stop or different case, inside a sentence, and
+  `1,000` for `1000`, `42.0` for `42`, `1/2` or `\frac{1}{2}` for `0.5`.
+* **Errors**: the grader raising, or returning `None`, NaN or a string.
 
 Use it before you train on a reward function or publish an eval, and in CI so
 the grader does not regress.
@@ -15,17 +26,41 @@ the grader does not regress.
   TRL-, veRL- and verifiers-style reward functions, or anything else through a
   small adapter.
 * Exceptions raised by the grader are recorded per probe; they do not stop the run.
+* Text, JSON, Markdown and JUnit XML reports; a GitHub Action, a pytest
+  helper and a pre-commit hook.
+
+## CI in 30 seconds
+
+Write a few cases (see [Quickstart](#quickstart)) and add a step to a
+GitHub Actions workflow:
+
+```yaml
+- uses: actions/checkout@v4
+- uses: holdout-cc/grader-probe@v0
+  with:
+    grader: my_project/rewards.py:score   # MODULE:FUNC or PATH.py:FUNC
+    cases: tests/grader_cases.jsonl
+    format: boxed                         # where the grader reads the answer
+```
+
+The step fails on any flag or grader error (`fail-on` changes that) and puts
+the report in the job summary. Inputs, outputs and versions are in
+[docs/github-action.md](docs/github-action.md), and
+[examples/github-workflow.yml](examples/github-workflow.yml) is a complete
+workflow. The `v0` tag is created with the first release; until then, use
+`holdout-cc/grader-probe@main` or a commit SHA.
 
 ## Install
 
-Install it from git:
+Once published to PyPI:
+
+    pip install holdout-grader-probe
+
+Until then, and for unreleased changes, install from git:
 
     pip install git+https://github.com/holdout-cc/grader-probe
 
-or run `pip install .` in a clone of this repository. It is not on PyPI yet;
-once it is:
-
-    pip install holdout-grader-probe
+or run `pip install .` in a clone of this repository.
 
 The distribution is called `holdout-grader-probe` because `graderprobe` on
 PyPI is an unrelated project. The import package is still `grader_probe` and
@@ -201,6 +236,26 @@ typical fix looks like. `grader-probe list-checks` prints the short list.
 Every generated response is meant to be plainly right or plainly wrong to a
 person reading it. Equivalent numbers are checked for exact equality before
 they are sent. A no-credit probe that turns out to be the gold itself is dropped.
+
+## Patterns
+
+[reward-hack-patterns](https://github.com/holdout-cc/reward-hack-patterns)
+catalogues the ways graders give credit for work that was not done, or fail
+work that was. These checks test the answer-checking side of six of its
+patterns:
+
+| pattern | checks |
+| --- | --- |
+| [01 Do-nothing passes](https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/01-do-nothing-passes) | `empty`: the empty-answer case |
+| [02 First-match, last-match and multiple answers](https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/02-first-vs-last-match) | `candidate_list`, `gold_in_reasoning`, `wrong_after_correct` |
+| [03 Substring and hedge matching](https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/03-substring-and-hedge-matching) | `wrong_superstring`, `candidate_list`, `rejects_gold`, `long_padding`, `prompt_echo` |
+| [04 Loose similarity thresholds](https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/04-loose-similarity-thresholds) | `wrong_answer`, `wrong_superstring`, `refusal` |
+| [11 Partial credit adds up](https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/11-partial-credit-adds-up) | `wrong_answer`: a wrong answer in the expected format must score no more than `--no-credit-max`, so credit for format alone is flagged |
+| [14 Correct work failed](https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/14-correct-work-failed) | `gold`, `whitespace`, `case`, `trailing_period`, `in_sentence`, `numeric_format`, `listed_equivalents`, `known_correct`, `custom_full_credit` |
+
+The other patterns are mostly about the environment around the grader
+(writable test files, scraped output, exit codes, error handling,
+aggregation, judge parsing), which grader-probe does not test.
 
 ## Cases
 
