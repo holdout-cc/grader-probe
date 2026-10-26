@@ -21,8 +21,14 @@ JUNIT_GROUPS = ("probe", "check")
 CHECKS_DOCS = "https://github.com/holdout-cc/grader-probe/blob/main/docs/checks.md"
 
 # Characters XML 1.0 cannot carry at all, not even escaped.
-_XML_ILLEGAL = re.compile("[^\t\n\r -퟿-�\U00010000-\U0010ffff]")
-_MD_SPECIAL = re.compile(r"([\\`*_\[\]<>|~#])")
+_XML_ILLEGAL = re.compile(
+    "[^\t\n\r" + chr(0x20) + "-" + chr(0xD7FF) + chr(0xE000) + "-" + chr(0xFFFD) + chr(0x10000) + "-" + chr(0x10FFFF) + "]"
+)
+# Control characters and lone surrogates, shown as escapes in Markdown.
+_INVISIBLE = re.compile("[\x00-\x1f\x7f-\x9f" + chr(0xD800) + "-" + chr(0xDFFF) + "]")
+_VISIBLE = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
+# Every ASCII punctuation character may be backslash-escaped in CommonMark/GFM.
+_MD_PUNCT = re.compile(r"""([!"#$%&'()*+,\-./:;<=>?@\[\\\]^_`{|}~])""")
 
 
 def _xml_text(text: str) -> str:
@@ -30,18 +36,34 @@ def _xml_text(text: str) -> str:
     return _XML_ILLEGAL.sub(lambda m: f"\\x{ord(m.group(0)):02x}", text)
 
 
+def _visible(text: str) -> str:
+    r"""Show control characters and lone surrogates as \n, \r, \t, \xNN or \uNNNN."""
+
+    def show(m: "re.Match[str]") -> str:
+        c = m.group(0)
+        return _VISIBLE.get(c) or (f"\\x{ord(c):02x}" if ord(c) <= 0xFF else f"\\u{ord(c):04x}")
+
+    return _INVISIBLE.sub(show, text)
+
+
 def _md_text(text: str) -> str:
-    """Plain text safe for a Markdown table cell."""
-    return _MD_SPECIAL.sub(r"\\\1", " ".join(text.split()))
+    """Literal text for a GFM table cell.
+
+    Control characters are shown as escapes, so a cell is always one line, and
+    every ASCII punctuation character is backslash-escaped. A pipe is then always
+    directly preceded by a backslash (so it never ends the cell), and backslashes,
+    backticks, emphasis, links, HTML tags and entities such as &copy; render literally.
+    """
+    return _MD_PUNCT.sub(r"\\\1", _visible(text))
 
 
 def _md_code(text: str) -> str:
-    """Inline code safe for a Markdown table cell, whatever backticks or pipes it holds."""
-    text = text.replace("\r", " ").replace("\n", " ")
-    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
-    fence = "`" * (longest + 1)
-    pad = " " if text.startswith("`") or text.endswith("`") else ""
-    return f"{fence}{pad}{text}{pad}{fence}".replace("|", "\\|")
+    """Literal text in a monospace <code> element, for a GFM table cell.
+
+    Not a backtick code span: backslashes are literal inside code spans, so a
+    response ending in a backslash, or holding a pipe, could not be escaped.
+    """
+    return f"<code>{_md_text(text)}</code>"
 
 
 def preview(text: str, width: int = 44) -> str:

@@ -1,5 +1,6 @@
 import json
 import re
+import warnings
 from pathlib import Path
 
 import pytest
@@ -132,15 +133,109 @@ def test_markdown_report_truncates_rows():
     assert f"{bad - 5} more not shown" in md
 
 
+# Strings that have broken Markdown tables: pipes after backslashes, a trailing
+# backslash, entities, HTML, control characters, line breaks and backtick runs.
+TRICKY = [
+    "x\\|y",
+    "x\\\\|y",
+    "x\\\\\\|y",
+    "trailing\\",
+    "\\",
+    "|",
+    "a|b|c",
+    "&copy; &amp; &#124;",
+    "<script>alert(1)</script>",
+    "bell\x07",
+    "crlf\r\nnext",
+    "```fenced```",
+    "`",
+    "*em* _u_ [link](http://x) ~s~ #h",
+    "lone " + chr(0xD800),
+]
+
+
+def _tricky_reports():
+    """One flagged row per tricky string, as response and case id; and one error row each."""
+    cases = [{"id": s, "answer": "42", "bad_responses": [s]} for s in TRICKY]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", CaseWarning)  # the control characters are deliberate
+        flagged = probe(lambda r, a: 1.0, cases, only=["custom_no_credit"])
+
+        def raises(response, answer):
+            raise ValueError(response)
+
+        errored = probe(raises, cases, only=["custom_no_credit"])
+    return flagged, errored
+
+
 def test_markdown_report_escapes_cells():
-    cases = [{"id": "a|b", "answer": "42", "bad_responses": ["x | y `z` <b>bold</b>\nnext", "``"]}]
-    report = probe(lambda r, a: 1.0, cases, only=["custom_no_credit"])
-    md = report.to_markdown()
-    rows = _table_rows(md, "| check | case |")
-    assert len(rows) == 4
-    for row in rows:
-        assert len(_cells(row)) == 8, row
-    assert "\\|" in rows[2] and "\\n" in rows[2] and "\n" not in rows[2]
+    flagged, errored = _tricky_reports()
+    for report in (flagged, errored):
+        md = report.to_markdown()
+        md.encode("utf-8")  # no lone surrogates left
+        rows = _table_rows(md, "| check | case |")
+        assert len(rows) == 2 + len(TRICKY)
+        for row in rows:
+            # GFM ends a cell at every pipe not directly preceded by a backslash.
+            assert len(_cells(row)) == 8, row
+            assert not re.search("[\x00-\x1f\x7f]", row), row
+            # No active HTML or entities apart from our own <code> elements.
+            bare = row.replace("<code>", "").replace("</code>", "")
+            assert not re.search(r"(?<!\\)[<>&]", bare), row
+
+
+def _render_tables(md):
+    """Rendered GFM tables as lists of rows of cell text, using cmark-gfm."""
+    cmarkgfm = pytest.importorskip("cmarkgfm")
+    from html.parser import HTMLParser
+
+    from cmarkgfm.cmark import Options
+
+    html = cmarkgfm.github_flavored_markdown_to_html(md, options=Options.CMARK_OPT_UNSAFE)
+
+    class Tables(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.tables, self.cell = [], None
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "table":
+                self.tables.append([])
+            elif tag == "tr":
+                self.tables[-1].append([])
+            elif tag in ("td", "th"):
+                self.cell = []
+            elif self.cell is not None and tag not in ("code", "a"):  # URLs may be autolinked
+                raise AssertionError(f"unexpected <{tag}> in a cell")
+
+        def handle_endtag(self, tag):
+            if tag in ("td", "th"):
+                self.tables[-1][-1].append("".join(self.cell))
+                self.cell = None
+
+        def handle_data(self, data):
+            if self.cell is not None:
+                self.cell.append(data)
+
+    parser = Tables()
+    parser.feed(html)
+    return parser.tables
+
+
+def test_markdown_report_renders_literally_with_cmark_gfm():
+    from grader_probe.report import _visible
+
+    flagged, errored = _tricky_reports()
+    rows = _render_tables(flagged.to_markdown())[-1][1:]
+    assert len(rows) == len(TRICKY)
+    for s, row in zip(TRICKY, rows):
+        assert len(row) == 8, row
+        assert row[1] == _visible(s)  # case id
+        assert row[4] == _visible(preview(s, 60))  # response
+    rows = _render_tables(errored.to_markdown())[-1][1:]
+    for s, row in zip(TRICKY, rows):
+        assert len(row) == 8, row
+        assert row[7].startswith("error: " + _visible(f"ValueError: {s}")[:100]), row
 
 
 def test_markdown_report_shows_errors_and_gold_note():
@@ -148,7 +243,7 @@ def test_markdown_report_shows_errors_and_gold_note():
         raise RuntimeError("bad | input")
 
     md = probe(broken, CASES, only=["gold"]).to_markdown()
-    assert "error: RuntimeError: bad \\| input" in md
+    assert "error: RuntimeError\\: bad \\| input" in md
     assert "**Note:** the gold answer itself did not get full credit" in md
 
 
