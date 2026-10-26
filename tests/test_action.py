@@ -4,7 +4,10 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
+import sys
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import pytest
 
@@ -168,14 +171,61 @@ def test_usage_error_is_reported_in_summary(gh_env, capfd):
     text = summary.read_text(encoding="utf-8")
     assert text.startswith("## grader-probe: could not run") and "no_such_module_xyz" in text
     outs = _outputs(output)
-    assert outs["exit-code"] == "2" and outs["json-report"] == ""
+    assert set(outs) == set(run.OUTPUTS)
+    assert outs["exit-code"] == "2" and outs["json-report"] == "" and outs["probes"] == ""
+    assert "Traceback" not in err.err
 
 
-def test_bad_input_is_reported_in_summary(gh_env, capfd):
-    env, summary, _ = gh_env
-    env.update(GP_GRADER="m:f", GP_FAIL_ON="sometimes")
+@pytest.mark.parametrize(
+    "inputs, message",
+    [
+        ({"GP_GRADER": " "}, "the grader input is required"),
+        ({"GP_CASES": ""}, "the cases input is required"),
+        ({"GP_FAIL_ON": "sometimes"}, "fail-on must be one of"),
+        ({"GP_SHOW": "most"}, "show must be all or flags"),
+        ({"GP_ARGS": '--only "gold'}, "could not parse the args input (No closing quotation)"),
+        ({"GP_ARGS": "--timeout 3 \\"}, "could not parse the args input (No escaped character)"),
+    ],
+)
+def test_bad_input_sets_outputs_and_summary(gh_env, capfd, inputs, message):
+    env, summary, output = gh_env
+    env.update(GP_GRADER="m:f")
+    env.update(inputs)
     assert run.run_check(env) == 2
-    assert "fail-on must be one of" in summary.read_text(encoding="utf-8")
+    out, err = capfd.readouterr()
+    assert "::error title=grader-probe::" in out and message in out
+    assert "Traceback" not in err
+    text = summary.read_text(encoding="utf-8")
+    assert text.startswith("## grader-probe: could not run") and message in text
+    outs = _outputs(output)
+    assert set(outs) == set(run.OUTPUTS)
+    assert outs["exit-code"] == "2"
+    assert outs["json-report"] == outs["markdown-report"] == outs["junit-report"] == ""
+    assert not list((Path(env["RUNNER_TEMP"])).iterdir())  # nothing created
+
+
+def test_bad_install_quoting_is_an_input_error(gh_env, capfd, monkeypatch):
+    env, summary, _ = gh_env
+    env.update(GP_INSTALL="-e '.[test]")
+    with pytest.raises(run.InputError, match="install input"):
+        run.install_commands(env)
+    monkeypatch.setattr(run.subprocess, "call", lambda cmd: pytest.fail("pip must not run"))
+    assert run.run_install(env) == 2
+    out, err = capfd.readouterr()
+    assert "could not parse the install input" in out and "Traceback" not in err
+    assert summary.read_text(encoding="utf-8").startswith("## grader-probe: could not run")
+
+
+@pytest.mark.parametrize("step, inputs", [("check", {"GP_ARGS": "--only 'gold"}), ("install", {"GP_INSTALL": '-r "x'})])
+def test_script_exits_two_without_traceback(gh_env, step, inputs):
+    env, summary, output = gh_env
+    env = {**os.environ, **env, "GP_GRADER": "m:f", **inputs}
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "action" / "run.py"), step], env=env, capture_output=True, text=True
+    )
+    assert proc.returncode == 2
+    assert "Traceback" not in proc.stderr and "could not parse" in proc.stdout
+    assert "could not run" in summary.read_text(encoding="utf-8")
 
 
 def test_main_usage():

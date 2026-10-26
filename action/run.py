@@ -34,8 +34,22 @@ USAGE_ERROR = 2
 _RELEASE = re.compile(r"\d+(\.\d+)+((a|b|rc)\d+)?(\.post\d+)?(\.dev\d+)?")
 
 
+OUTPUTS = (
+    "exit-code", "probes", "flagged", "false-credit", "false-rejection", "errors",
+    "json-report", "markdown-report", "junit-report",
+)
+
+
 class InputError(Exception):
     pass
+
+
+def split_args(name: str, value: str) -> List[str]:
+    """Split a shell-quoted input such as args or install, as an input error if malformed."""
+    try:
+        return shlex.split(value)
+    except ValueError as exc:
+        raise InputError(f"could not parse the {name} input ({exc}): {value}") from None
 
 
 def split_formats(value: str) -> List[str]:
@@ -68,7 +82,7 @@ def install_commands(env: Mapping[str, str], python: str = sys.executable) -> Li
     commands = []
     extra = env.get("GP_INSTALL", "").strip()
     if extra:
-        commands.append(pip + shlex.split(extra))
+        commands.append(pip + split_args("install", extra))
     action_path = env.get("GP_ACTION_PATH") or str(Path(__file__).resolve().parent.parent)
     commands.append(pip + [package_spec(env.get("GP_VERSION", ""), action_path)])
     commands.append([python, "-m", "grader_probe", "--version"])
@@ -95,7 +109,7 @@ def check_command(env: Mapping[str, str], report_dir: Path, python: str = sys.ex
         "--markdown", str(report_dir / "report.md"),
         "--junit", str(report_dir / "report.xml"),
     ]
-    cmd += shlex.split(env.get("GP_ARGS", ""))
+    cmd += split_args("args", env.get("GP_ARGS", ""))
     return cmd
 
 
@@ -112,7 +126,18 @@ def _append(path: Optional[str], text: str) -> None:
 
 
 def _set_outputs(path: Optional[str], values: Dict[str, str]) -> None:
-    _append(path, "".join(f"{k}={v}\n" for k, v in values.items()))
+    """Write every output, empty unless given, so later steps never see a missing value."""
+    _append(path, "".join(f"{k}={values.get(k, '')}\n" for k in OUTPUTS))
+
+
+def _could_not_run(env: Mapping[str, str], message: str, set_outputs: bool = True) -> int:
+    """Report an error that stopped the run: annotation, summary and (unless already set) exit-code=2."""
+    if set_outputs:
+        _set_outputs(env.get("GITHUB_OUTPUT"), {"exit-code": str(USAGE_ERROR)})
+    _append(env.get("GITHUB_STEP_SUMMARY"), f"## grader-probe: could not run\n\n{_fence(message)}\n\n")
+    lines = message.strip().splitlines() or [message]
+    _annotation("error", lines[-1])
+    return USAGE_ERROR
 
 
 def _annotation(level: str, message: str) -> None:
@@ -123,12 +148,11 @@ def _annotation(level: str, message: str) -> None:
 def run_check(env: Mapping[str, str]) -> int:
     summary = env.get("GITHUB_STEP_SUMMARY")
     try:
+        check_command(env, Path("."))  # validate the inputs before creating anything
         report_dir = Path(tempfile.mkdtemp(prefix="grader-probe-", dir=env.get("RUNNER_TEMP") or None))
         cmd = check_command(env, report_dir)
     except InputError as exc:
-        _annotation("error", str(exc))
-        _append(summary, f"## grader-probe: could not run\n\n{exc}\n\n")
-        return USAGE_ERROR
+        return _could_not_run(env, str(exc))
     print("+ grader-probe " + " ".join(shlex.quote(c) for c in cmd[3:]), flush=True)
     child_env = dict(os.environ)
     child_env["PYTHONIOENCODING"] = "utf-8"
@@ -163,9 +187,7 @@ def run_check(env: Mapping[str, str]) -> int:
     _set_outputs(env.get("GITHUB_OUTPUT"), outputs)
 
     if data is None or not paths["markdown"].is_file():
-        message = stderr.strip() or f"grader-probe exited with code {code}"
-        _append(summary, f"## grader-probe: could not run\n\n{_fence(message)}\n\n")
-        _annotation("error", message.splitlines()[-1])
+        _could_not_run(env, stderr.strip() or f"grader-probe exited with code {code}", set_outputs=False)
         return code or USAGE_ERROR
     verdict = "this step fails" if code else "this step passes"
     _append(
@@ -186,8 +208,7 @@ def run_install(env: Mapping[str, str]) -> int:
     try:
         commands = install_commands(env)
     except InputError as exc:
-        _annotation("error", str(exc))
-        return USAGE_ERROR
+        return _could_not_run(env, str(exc), set_outputs=False)
     for cmd in commands:
         print("+ python " + " ".join(shlex.quote(c) for c in cmd[1:]), flush=True)
         code = subprocess.call(cmd)
