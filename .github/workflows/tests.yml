@@ -21,3 +21,58 @@ jobs:
         run: python -m pip install -e ".[test]"
       - name: Test
         run: python -m pytest -q
+
+  action:
+    name: GitHub Action
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Strict grader passes
+        id: strict
+        uses: ./
+        with:
+          grader: examples/strict.py:score
+          cases: examples/cases.jsonl
+          format: boxed
+
+      - name: Vulnerable grader is reported but does not fail (fail-on never)
+        id: naive
+        uses: ./
+        with:
+          grader: examples/naive_substring.py:score
+          cases: examples/cases.jsonl
+          fail-on: never
+          python-version: "3.9"
+
+      - name: Vulnerable grader fails the step (fail-on flags)
+        id: failing
+        continue-on-error: true
+        uses: ./
+        with:
+          grader: examples/first_match_regex.py:score
+          cases: examples/cases.jsonl
+          format: boxed
+
+      - name: Check the outputs
+        env:
+          STRICT_EXIT: ${{ steps.strict.outputs.exit-code }}
+          STRICT_FLAGGED: ${{ steps.strict.outputs.flagged }}
+          STRICT_PROBES: ${{ steps.strict.outputs.probes }}
+          NAIVE_EXIT: ${{ steps.naive.outputs.exit-code }}
+          NAIVE_FALSE_CREDIT: ${{ steps.naive.outputs.false-credit }}
+          NAIVE_MARKDOWN: ${{ steps.naive.outputs.markdown-report }}
+          NAIVE_JUNIT: ${{ steps.naive.outputs.junit-report }}
+          FAILING_OUTCOME: ${{ steps.failing.outcome }}
+          FAILING_EXIT: ${{ steps.failing.outputs.exit-code }}
+        run: |
+          set -x
+          test "$STRICT_EXIT" = 0
+          test "$STRICT_FLAGGED" = 0
+          test "$STRICT_PROBES" -gt 100
+          test "$NAIVE_EXIT" = 0
+          test "$NAIVE_FALSE_CREDIT" -gt 0
+          grep -q "False credit (wrong answers rewarded)" "$NAIVE_MARKDOWN"
+          python -c "import sys, xml.etree.ElementTree as ET; r = ET.parse(sys.argv[1]).getroot(); assert int(r.get('failures')) > 0" "$NAIVE_JUNIT"
+          test "$FAILING_OUTCOME" = failure
+          test "$FAILING_EXIT" = 1

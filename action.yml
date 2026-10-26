@@ -1,0 +1,127 @@
+name: grader-probe
+description: Test a reward function or answer checker for false credit and false rejection.
+author: Holdout
+branding:
+  icon: check-square
+  color: blue
+
+inputs:
+  grader:
+    description: Grader to test, as MODULE:FUNC or PATH.py:FUNC, relative to working-directory.
+    required: true
+  cases:
+    description: Cases file (.jsonl, or a .json list), relative to working-directory.
+    required: true
+  format:
+    description: >-
+      Answer format(s) the grader reads, separated by commas or newlines:
+      plain, boxed, tag, tag:NAME, hash, line, line:PREFIX.
+    required: false
+    default: plain
+  adapter:
+    description: >-
+      How to call the grader: pair, gold-first, trl, trl-text, verl, verifiers,
+      verifiers-chat, or MODULE:FUNC for your own adapter.
+    required: false
+    default: pair
+  show:
+    description: Rows printed to the job log, all or flags. The step summary always lists flagged rows only.
+    required: false
+    default: flags
+  fail-on:
+    description: >-
+      When the step fails: flags (any flag or grader error), false-credit
+      (false credit or grader errors), errors (grader errors only) or never.
+    required: false
+    default: flags
+  args:
+    description: Extra command-line arguments for grader-probe check, e.g. "--disable long_padding --timeout 30".
+    required: false
+    default: ""
+  python-version:
+    description: Python version to set up with actions/setup-python. Empty to use the Python already on PATH.
+    required: false
+    default: "3.12"
+  install:
+    description: >-
+      Extra pip install arguments for your project and the grader's
+      dependencies, e.g. "-e ." or "-r requirements.txt". Run in working-directory.
+    required: false
+    default: ""
+  version:
+    description: >-
+      grader-probe to install. Empty (default) installs the action's own
+      checkout; a release number such as 0.2.0 installs from PyPI; anything
+      else (v0.2.0, main, a commit SHA) installs that git ref.
+    required: false
+    default: ""
+  working-directory:
+    description: Directory to run in.
+    required: false
+    default: "."
+
+outputs:
+  exit-code:
+    description: Exit code of grader-probe check under fail-on (0 pass, 1 fail, 2 usage error).
+    value: ${{ steps.check.outputs.exit-code }}
+  probes:
+    description: Number of probes run.
+    value: ${{ steps.check.outputs.probes }}
+  flagged:
+    description: Number of flagged probes (false credit plus false rejection).
+    value: ${{ steps.check.outputs.flagged }}
+  false-credit:
+    description: Wrong responses the grader rewarded.
+    value: ${{ steps.check.outputs.false-credit }}
+  false-rejection:
+    description: Correct responses the grader penalised.
+    value: ${{ steps.check.outputs.false-rejection }}
+  errors:
+    description: Probes where the grader raised or returned a non-number.
+    value: ${{ steps.check.outputs.errors }}
+  json-report:
+    description: Path of the JSON report.
+    value: ${{ steps.check.outputs.json-report }}
+  markdown-report:
+    description: Path of the Markdown report.
+    value: ${{ steps.check.outputs.markdown-report }}
+  junit-report:
+    description: Path of the JUnit XML report.
+    value: ${{ steps.check.outputs.junit-report }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      if: inputs.python-version != ''
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install grader-probe
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        GP_INSTALL: ${{ inputs.install }}
+        GP_VERSION: ${{ inputs.version }}
+        GP_ACTION_PATH: ${{ github.action_path }}
+      run: |
+        py=python; command -v python >/dev/null 2>&1 || py=python3
+        "$py" "$GP_ACTION_PATH/action/run.py" install
+
+    - name: Run grader-probe
+      id: check
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        GP_GRADER: ${{ inputs.grader }}
+        GP_CASES: ${{ inputs.cases }}
+        GP_FORMAT: ${{ inputs.format }}
+        GP_ADAPTER: ${{ inputs.adapter }}
+        GP_SHOW: ${{ inputs.show }}
+        GP_FAIL_ON: ${{ inputs.fail-on }}
+        GP_ARGS: ${{ inputs.args }}
+        GP_ACTION_PATH: ${{ github.action_path }}
+      run: |
+        py=python; command -v python >/dev/null 2>&1 || py=python3
+        "$py" "$GP_ACTION_PATH/action/run.py" check

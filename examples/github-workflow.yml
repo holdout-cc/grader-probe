@@ -1,0 +1,38 @@
+# Example workflow: probe your reward function on every push and pull request.
+# Copy it to .github/workflows/grader-probe.yml in your repository and change
+# the grader, cases, format, adapter and install lines to match your project.
+# See docs/github-action.md for every input and output.
+
+name: Grader check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  grader-probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Probe the reward function
+        id: probe
+        uses: holdout-cc/grader-probe@v0
+        with:
+          grader: my_project/rewards.py:accuracy_reward   # MODULE:FUNC or PATH.py:FUNC
+          cases: tests/grader_cases.jsonl
+          format: boxed                                   # comma-separate several formats
+          adapter: trl                                    # pair, gold-first, trl, trl-text, verl, verifiers, verifiers-chat
+          install: -e .                                   # install your project so the grader can import it
+          fail-on: flags                                  # flags, false-credit, errors or never
+
+      # Optional: keep the full reports. Nothing is uploaded unless you add this.
+      - name: Upload grader-probe reports
+        if: always() && steps.probe.outputs.json-report != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: grader-probe-report
+          path: |
+            ${{ steps.probe.outputs.json-report }}
+            ${{ steps.probe.outputs.junit-report }}
