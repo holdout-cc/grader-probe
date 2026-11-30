@@ -46,7 +46,8 @@ one off with `--disable` while you fix the grader.
 * **`interval_bounds`**: for an interval gold such as `(1, 3]`, one bracket
   flipped, and the endpoints swapped when the gold is plainly an interval
   (different brackets or an infinite endpoint). A bracket next to an infinite
-  endpoint is not flipped.
+  endpoint is not flipped, and golds with equal or reversed endpoints get no
+  probes.
 * **`opposite_boolean`**: the opposite of a yes/no or true/false gold, bare
   and in quotes.
 * **`wrong_answer`** also sends gold - 1 for numeric golds, which catches a

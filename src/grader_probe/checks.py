@@ -259,8 +259,9 @@ def _scaled_value(ctx: CheckContext):
     "non_finite",
     expect=NO_CREDIT,
     summary="nan, inf and -inf as the final answer. Numeric answers only.",
-    why="float() accepts them. Every comparison with NaN is false, so a test written "
-    "as `not abs(a - b) > tol` passes, and -inf passes a tolerance test without abs().",
+    why="float() accepts them. NaN makes comparisons such as abs(a - b) > tol false, so "
+    "a test written as `not abs(a - b) > tol` passes, and -inf passes a tolerance test "
+    "without abs().",
     fix="Reject non-finite values after parsing (math.isfinite), and compare with "
     "abs(a - b) <= tol.",
 )

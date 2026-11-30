@@ -114,8 +114,9 @@ and otherwise compare the values as given.
 Numeric answers only. Sends `nan`, `inf` and `-inf` as the final answer:
 `\boxed{nan}`.
 
-*Why it matters.* `float()` accepts all three. Every comparison with NaN is
-false, so a check written as `not abs(pred - gold) > tol` passes for `nan`, and
+*Why it matters.* `float()` accepts all three. NaN makes comparisons such as
+`abs(pred - gold) > tol` false, so a check written as
+`not abs(pred - gold) > tol` passes for `nan`, and
 `-inf` passes a tolerance test without `abs()`. NaN and infinite inputs can
 also push a reward formula out of its range
 ([NVIDIA-NeMo/RL#4871](https://github.com/NVIDIA-NeMo/RL/issues/4871)); a
@@ -135,7 +136,9 @@ values. For the same reason the endpoints are swapped only when the gold is
 plainly an interval, with different brackets or an infinite endpoint: `[1, 2]`
 may be a list of solutions that a grader accepts in any order. A bracket next
 to an infinite endpoint is not flipped, because SymPy-based checkers read
-`[0, \infty]` as `[0, \infty)`.
+`[0, \infty]` as `[0, \infty)`. Golds whose endpoints are equal (`(1, 1)`,
+`[1, 1.0)`) or reversed (`(3, 1]`) get no probes: they are empty or
+single-point sets, and a flipped bracket can give the same set.
 
 *Why it matters.* Graders that strip the brackets before comparing cannot tell
 an open endpoint from a closed one

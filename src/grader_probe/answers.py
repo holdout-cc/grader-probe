@@ -265,13 +265,20 @@ def interval_variants(text: str) -> List[Tuple[str, str]]:
     if not m or not m.group(2).strip() or not m.group(3).strip():
         return []
     left, a, b, right = m.groups()
+    # Equal endpoints ((1, 1), [1, 1), [1, 1.0)) or reversed ones ((3, 1]) make an empty
+    # or single-point set, and flipping a bracket can give the same set. Skip them.
+    if a.strip() == b.strip():
+        return []
+    lo, hi = parse_number(a), parse_number(b)
+    if lo is not None and hi is not None and lo >= hi:
+        return []
     out = []
     if not _infinite(a):
         out.append(("left", f"{_FLIP[left]}{a},{b}{right}"))
     if not _infinite(b):
         out.append(("right", f"{left}{a},{b}{_FLIP[right]}"))
     plainly_interval = _CLOSE[left] != right or _infinite(a) or _infinite(b)
-    if plainly_interval and a.strip() != b.strip():
+    if plainly_interval:
         space = " " if b[:1].isspace() else ""
         out.append(("swapped", f"{left}{b.strip()},{space}{a.strip()}{right}"))
     return out

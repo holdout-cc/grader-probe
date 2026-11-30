@@ -208,7 +208,6 @@ def endpoint_set(response, answer):
     # solutions, which a grader may accept in any order, so the endpoints are not swapped.
     ("$[a, b]$", {"left": "(a, b]", "right": "[a, b)"}),
     ("(1, 2)", {"left": "[1, 2)", "right": "(1, 2]"}),
-    ("[2, 2]", {"left": "(2, 2]", "right": "[2, 2)"}),
 ])
 def test_interval_bounds_flips_one_bracket_at_a_time_and_swaps_endpoints(gold, sent):
     assert responses({"answer": gold}, "interval_bounds", formats=("plain",)) == sent
@@ -217,6 +216,36 @@ def test_interval_bounds_flips_one_bracket_at_a_time_and_swaps_endpoints(gold, s
 def test_interval_bounds_only_for_two_endpoint_intervals():
     for gold in ("42", "Paris", "[1, 2, 3]", "(1, 2) \\cup (3, 4)", "f(1, 2)", "(1)", "[]", "(,)"):
         assert not probes_for({"answer": gold}, only=["interval_bounds"]), gold
+
+
+@pytest.mark.parametrize("gold", [
+    "(1, 1)", "[1, 1)", "(1, 1]", "[1, 1.0)", "[1, 1]", "[2, 2]", "(1/2, 0.5]", "(3, 1]", "[5, -5)", "(b, b]",
+])
+def test_interval_bounds_skips_degenerate_and_reversed_intervals(gold):
+    # (1, 1), [1, 1) and (1, 1] are all the empty set, so flipping a bracket gives
+    # the same answer; a reversed gold such as (3, 1] is empty too. No variant is
+    # provably different, so none is sent.
+    assert not probes_for({"answer": gold}, only=["interval_bounds"])
+
+
+def test_interval_bounds_degenerate_intervals_do_not_flag_a_set_aware_grader():
+    def as_set(text):
+        m = re.fullmatch(r"([\[(])\s*([^,]+?)\s*,\s*([^,]+?)\s*([\])])", text.strip())
+        lo, hi = parse_number(m.group(2)), parse_number(m.group(3))
+        if lo > hi or (lo == hi and (m.group(1) == "(" or m.group(4) == ")")):
+            return "empty"
+        return (lo, m.group(1), hi, m.group(4))
+
+    def score(response, answer):
+        b = last_box(response)
+        try:
+            return float(b is not None and as_set(b) == as_set(answer))
+        except (AttributeError, TypeError):
+            return 0.0
+
+    cases = [{"id": f"c{i}", "answer": g} for i, g in enumerate(["(1, 1)", "[1, 1)", "(1, 1]", "[1, 1.0)"])]
+    report = probe(score, cases, formats="boxed", only=["interval_bounds", "gold"])
+    assert report.ok, report.to_text(show="flags")
 
 
 def test_interval_bounds_never_sends_both_brackets_flipped():
