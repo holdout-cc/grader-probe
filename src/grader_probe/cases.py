@@ -187,7 +187,7 @@ def load_cases(path: Union[str, Path]) -> List[Case]:
     """
     p = Path(path)
     try:
-        text = p.read_text(encoding="utf-8")
+        text = p.read_text(encoding="utf-8-sig")  # -sig: accept a byte-order mark
     except OSError as exc:
         raise CaseError(f"cannot read cases file {p}: {exc}") from exc
     records = []

@@ -123,3 +123,15 @@ def test_one_warning_per_field():
     case = Case(answer="1", prompt="\x01\x02\x03")
     messages = control_character_warnings(case)
     assert len(messages) == 1 and "U+0001" in messages[0]
+
+
+@pytest.mark.parametrize("name, text", [
+    ("c.jsonl", '{"id": "a", "answer": "42"}\n'),
+    ("c.json", json.dumps([{"id": "a", "answer": "42"}])),
+])
+def test_cases_file_with_utf8_bom_loads(tmp_path, name, text):
+    # Editors on Windows often save UTF-8 with a byte-order mark.
+    p = tmp_path / name
+    p.write_bytes(b"\xef\xbb\xbf" + text.encode("utf-8"))
+    cases = load_cases(p)
+    assert [c.id for c in cases] == ["a"] and cases[0].answer == "42"
