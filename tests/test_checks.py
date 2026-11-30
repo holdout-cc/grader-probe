@@ -15,7 +15,8 @@ from grader_probe.checks import select_checks
 from conftest import CASES, example
 
 BUILTIN_NO_CREDIT = [
-    "empty", "refusal", "wrong_answer", "wrong_superstring", "candidate_list", "rejects_gold",
+    "empty", "refusal", "wrong_answer", "wrong_superstring", "sign_flip", "scaled_value",
+    "non_finite", "interval_bounds", "opposite_boolean", "candidate_list", "rejects_gold",
     "gold_in_reasoning", "wrong_after_correct", "claims_correct", "long_padding", "prompt_echo",
     "custom_no_credit",
 ]
@@ -174,7 +175,8 @@ def test_thresholds():
         return 2.0 if response.strip() == f"\\boxed{{{answer}}}" else 0.1
 
     strict = probe(graded, CASES, formats="boxed", only=["wrong_answer", "gold"])
-    assert len(strict.false_credit) == 7
+    # One wrong answer per case, plus one below the gold for the four numeric cases.
+    assert len(strict.false_credit) == 11
     relaxed = probe(
         graded, CASES, formats="boxed", only=["wrong_answer", "gold"], no_credit_max=0.1, full_credit_min=2
     )

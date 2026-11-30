@@ -32,6 +32,35 @@ signatures. Still standard library only, Python 3.9 to 3.13.
   uploads the sdist and wheel to PyPI with Trusted Publishing. See
   [docs/releasing.md](docs/releasing.md).
 
+### New checks
+
+They add probes, so a grader that passed 0.1.0 can be flagged by 0.2.0. Turn
+one off with `--disable` while you fix the grader.
+
+* **`sign_flip`**: the gold with its sign flipped (`-42` for `42`), for
+  nonzero numeric golds.
+* **`scaled_value`**: the gold times 100 and divided by 100 (`4200` and
+  `0.42` for `42`), for nonzero numeric golds. Graders that treat a value and
+  its percentage as the same answer credit both.
+* **`non_finite`**: `nan`, `inf` and `-inf` as the answer to a numeric gold.
+* **`interval_bounds`**: for an interval gold such as `(1, 3]`, one bracket
+  flipped, and the endpoints swapped when the gold is plainly an interval
+  (different brackets or an infinite endpoint). A bracket next to an infinite
+  endpoint is not flipped.
+* **`opposite_boolean`**: the opposite of a yes/no or true/false gold, bare
+  and in quotes.
+* **`wrong_answer`** also sends gold - 1 for numeric golds, which catches a
+  tolerance test written without `abs()`.
+
+### Fixes
+
+* Cases files saved with a UTF-8 byte-order mark (as some Windows editors do)
+  failed to load with "Unexpected UTF-8 BOM"; they now load.
+* A no-credit probe equal to the gold followed by a full stop is now dropped,
+  like one equal to the gold itself. `trailing_period` expects full credit for
+  that response, so with the gold `I don't know` the `refusal` probe
+  `I don't know.` contradicted it.
+
 ## 0.1.0 (2026-10-24)
 
 First release. Standard library only, Python 3.9 to 3.13. The distribution is

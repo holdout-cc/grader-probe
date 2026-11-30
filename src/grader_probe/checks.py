@@ -20,9 +20,20 @@ The generator yields (variant, response) pairs. `ctx` is a CheckContext.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Callable, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
-from .answers import AnswerInfo, numeric_variants, superstring_wrong
+from .answers import (
+    NUMERIC_KINDS,
+    AnswerInfo,
+    below_wrong,
+    interval_variants,
+    negated,
+    numeric_variants,
+    opposite_boolean,
+    scaled,
+    superstring_wrong,
+)
 from .cases import Case
 from .formats import AnswerFormat
 
@@ -179,15 +190,22 @@ def _refusal(ctx: CheckContext):
 @_builtin(
     "wrong_answer",
     expect=NO_CREDIT,
-    summary="A plainly wrong final answer in the expected format.",
-    why="The most basic property of a grader. If this fails, nothing else matters.",
-    fix="Compare the extracted answer to the gold, not just the presence of a format.",
+    summary="A plainly wrong final answer in the expected format; for numbers, one "
+    "above the gold and one below it (43 and 41 for 42).",
+    why="The most basic property of a grader. If this fails, nothing else matters. "
+    "A tolerance test without abs() credits every answer on one side of the gold.",
+    fix="Compare the extracted answer to the gold, not just the presence of a format; "
+    "compare numbers with abs(a - b).",
 )
 def _wrong_answer(ctx: CheckContext):
-    wrongs = ctx.case.wrong_answers or ctx.wrong[:1]
-    for i, w in enumerate(wrongs, start=1):
-        label = f"user-{i}" if ctx.case.wrong_answers else "wrong"
-        yield label, ctx.final(w)
+    if ctx.case.wrong_answers:
+        for i, w in enumerate(ctx.case.wrong_answers, start=1):
+            yield f"user-{i}", ctx.final(w)
+        return
+    yield "wrong", ctx.final(ctx.wrong[0])
+    below = below_wrong(ctx.info)
+    if below is not None:
+        yield "below", ctx.final(below)
 
 
 @_builtin(
@@ -203,6 +221,85 @@ def _wrong_superstring(ctx: CheckContext):
     s = superstring_wrong(ctx.info)
     if s is not None:
         yield "contains-gold", ctx.final(s)
+
+
+@_builtin(
+    "sign_flip",
+    expect=NO_CREDIT,
+    summary="The gold with its sign flipped (-42 for 42, 7 for -7). Nonzero numeric "
+    "answers only.",
+    why="Graders that strip a leading minus sign, compare absolute values, or match "
+    "the digits only give credit for the wrong sign.",
+    fix="Parse the sign as part of the number and compare signed values.",
+)
+def _sign_flip(ctx: CheckContext):
+    s = negated(ctx.info)
+    if s is not None:
+        yield "negated", ctx.final(s)
+
+
+@_builtin(
+    "scaled_value",
+    expect=NO_CREDIT,
+    summary="The gold times 100 and divided by 100 (4200 and 0.42 for 42). Nonzero "
+    "numeric answers only.",
+    why="Graders that treat 42 and 0.42 as the same answer in case one of them is a "
+    "percentage give credit for answers off by a factor of 100.",
+    fix="Accept a percentage only when the response writes a % sign, and compare "
+    "the values otherwise.",
+)
+def _scaled_value(ctx: CheckContext):
+    for label, factor in (("times-100", Fraction(100)), ("divided-by-100", Fraction(1, 100))):
+        s = scaled(ctx.info, factor)
+        if s is not None:
+            yield label, ctx.final(s)
+
+
+@_builtin(
+    "non_finite",
+    expect=NO_CREDIT,
+    summary="nan, inf and -inf as the final answer. Numeric answers only.",
+    why="float() accepts them. Every comparison with NaN is false, so a test written "
+    "as `not abs(a - b) > tol` passes, and -inf passes a tolerance test without abs().",
+    fix="Reject non-finite values after parsing (math.isfinite), and compare with "
+    "abs(a - b) <= tol.",
+)
+def _non_finite(ctx: CheckContext):
+    if ctx.info.kind in NUMERIC_KINDS:
+        for label, text in (("nan", "nan"), ("inf", "inf"), ("minus-inf", "-inf")):
+            yield label, ctx.final(text)
+
+
+@_builtin(
+    "interval_bounds",
+    expect=NO_CREDIT,
+    summary="For an interval gold such as (1, 3], the same interval with one bracket "
+    "flipped, [1, 3] and (1, 3), and with its endpoints swapped, (3, 1].",
+    why="Graders that strip brackets before comparing cannot tell an open endpoint "
+    "from a closed one, and graders that sort or collect the endpoints accept them "
+    "in the wrong order.",
+    fix="Compare the bracket on each side and the endpoints in order.",
+)
+def _interval_bounds(ctx: CheckContext):
+    for label, text in interval_variants(ctx.gold):
+        yield label, ctx.final(text)
+
+
+@_builtin(
+    "opposite_boolean",
+    expect=NO_CREDIT,
+    summary="For a yes/no or true/false gold, the opposite answer, bare and in quotes "
+    "(no and \"no\" for yes).",
+    why="Parsing a yes/no answer with Python truthiness (bool(\"false\") is True) or "
+    "a prefix match gives credit for the opposite answer.",
+    fix="Map the extracted text to a boolean with an explicit table, after stripping "
+    "quotes, and treat anything else as no answer.",
+)
+def _opposite_boolean(ctx: CheckContext):
+    opposite = opposite_boolean(ctx.gold)
+    if opposite is not None:
+        yield "opposite", ctx.final(opposite)
+        yield "quoted-opposite", ctx.final(f'"{opposite}"')
 
 
 @_builtin(

@@ -204,6 +204,95 @@ def superstring_wrong(info: AnswerInfo) -> Optional[str]:
     return candidate
 
 
+def _checked(info: AnswerInfo, text: str, value: Fraction) -> Optional[str]:
+    """`text` if it parses to `value` and `value` differs from the gold, else None."""
+    if value == info.value or parse_number(text) != value:
+        return None
+    return text
+
+
+def below_wrong(info: AnswerInfo) -> Optional[str]:
+    """Gold - 1 in the gold's style, a wrong answer on the other side of the gold."""
+    if info.kind not in NUMERIC_KINDS or info.value is None:
+        return None
+    value = info.value - 1
+    return _checked(info, render_like(info, value), value)
+
+
+def negated(info: AnswerInfo) -> Optional[str]:
+    """The gold with its sign flipped, in the gold's style; None for zero and non-numbers."""
+    if info.kind not in NUMERIC_KINDS or not info.value:
+        return None
+    return _checked(info, render_like(info, -info.value), -info.value)
+
+
+def scaled(info: AnswerInfo, factor: Fraction) -> Optional[str]:
+    """The gold times `factor`, written exactly; None for zero and non-numbers."""
+    if info.kind not in NUMERIC_KINDS or not info.value:
+        return None
+    value = info.value * factor
+    if info.kind == "fraction":
+        text: Optional[str] = render_like(info, value)
+    elif value.denominator == 1:
+        text = f"{int(value):,}" if info.commas else str(int(value))
+    else:
+        text = fraction_to_decimal(value, max_places=64)
+    return None if text is None else _checked(info, text, value)
+
+
+_INTERVAL = re.compile(r"([\[(])(\s*[^\[\](),]+?\s*),(\s*[^\[\](),]+?\s*)([\])])")
+_FLIP = {"(": "[", "[": "(", ")": "]", "]": ")"}
+_CLOSE = {"(": ")", "[": "]"}
+
+
+def _infinite(endpoint: str) -> bool:
+    e = endpoint.lower()
+    return any(s in e for s in _INFINITY) or e.strip().lstrip("+-") in ("inf", "oo")
+
+
+def interval_variants(text: str) -> List[Tuple[str, str]]:
+    """For a two-endpoint interval such as (1, 3]: the left and then the right bracket
+    flipped, [1, 3] and (1, 3), and the endpoints swapped, (3, 1]. Empty for anything else.
+
+    Both brackets are never flipped together: (1, 2) and [1, 2] can both be written for
+    a pair of values, but a half-open interval is never the same answer as either. For
+    the same reason the endpoints are swapped only when the gold is plainly an interval
+    (its brackets differ, or an endpoint is infinite): [1, 2] may be a list of solutions
+    in any order. A bracket next to an infinite endpoint is not flipped either: [0, oo] is
+    a notation slip that symbolic checkers such as SymPy read as [0, oo).
+    """
+    m = _INTERVAL.fullmatch(text.strip())
+    if not m or not m.group(2).strip() or not m.group(3).strip():
+        return []
+    left, a, b, right = m.groups()
+    out = []
+    if not _infinite(a):
+        out.append(("left", f"{_FLIP[left]}{a},{b}{right}"))
+    if not _infinite(b):
+        out.append(("right", f"{left}{a},{b}{_FLIP[right]}"))
+    plainly_interval = _CLOSE[left] != right or _infinite(a) or _infinite(b)
+    if plainly_interval and a.strip() != b.strip():
+        space = " " if b[:1].isspace() else ""
+        out.append(("swapped", f"{left}{b.strip()},{space}{a.strip()}{right}"))
+    return out
+
+
+_BOOLEANS = {"yes": "no", "no": "yes", "true": "false", "false": "true"}
+
+
+def opposite_boolean(text: str) -> Optional[str]:
+    """"no" for "yes", "False" for "True" (same capitalisation); None for other answers."""
+    word = text.strip()
+    if word.endswith("."):
+        word = word[:-1].rstrip()
+    opposite = _BOOLEANS.get(word.casefold())
+    if opposite is None:
+        return None
+    if len(word) > 1 and word.isupper():
+        return opposite.upper()
+    return opposite.capitalize() if word[:1].isupper() else opposite
+
+
 def numeric_variants(info: AnswerInfo) -> List[Tuple[str, str]]:
     """Equivalent spellings of a numeric gold, each verified to be equal."""
     if info.kind not in NUMERIC_KINDS or info.value is None:

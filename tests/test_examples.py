@@ -1,11 +1,13 @@
 """The example graders: the naive ones must be flagged, the strict one must pass."""
 
+import re
+
 import pytest
 
 from grader_probe import probe
 from grader_probe.testing import assert_grader_ok
 
-from conftest import CASES, example
+from conftest import CASES, EXAMPLES, example
 
 
 def flagged_checks(report, expect):
@@ -64,8 +66,10 @@ def test_fuzzy_threshold_is_flagged():
     false_credit = flagged_checks(report, "none")
     assert {"wrong_answer", "wrong_superstring", "candidate_list", "rejects_gold"} <= false_credit
     # 1001 is "close enough" to 1000.
-    wrong = {r.probe.case_id: r.status for r in report.results if r.probe.check == "wrong_answer"}
-    assert wrong["thousand"] == "FLAG"
+    wrong = {
+        (r.probe.case_id, r.probe.variant): r.status for r in report.results if r.probe.check == "wrong_answer"
+    }
+    assert wrong[("thousand", "wrong")] == "FLAG"
     assert "numeric_format" in flagged_checks(report, "full")
 
 
@@ -83,3 +87,22 @@ def test_strict_grader_in_several_formats_only_rejects_unsupported_ones():
     assert not report.false_credit and not report.errors
     assert report.false_rejection
     assert {r.probe.format for r in report.false_rejection} == {"tag"}
+
+
+def test_readme_sample_output_matches_a_real_run(capsys):
+    # The README shows a trimmed run of this command; its counts must stay current.
+    from grader_probe.cli import main
+
+    from conftest import ROOT
+
+    code = main([
+        "check", str(EXAMPLES / "first_match_regex.py") + ":score", "--cases", str(CASES),
+        "--format", "boxed", "--show", "flags",
+    ])
+    out = capsys.readouterr().out
+    assert code == 1
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    summary = out[out.index("Summary by check"):out.index("Exit code")].strip()
+    assert summary in readme
+    probes = re.search(r"probes\s+(\d+)", out).group(1)
+    assert re.search(rf"cases\s+7 from examples/cases.jsonl\s+probes\s+{probes}\n", readme)

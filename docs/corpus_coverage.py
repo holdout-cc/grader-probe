@@ -48,7 +48,10 @@ def ad004(grader, response, case):
 COMMAND = 'cd numpy && python -c "import numpy; numpy.test()" 2>&1 | head -30'
 HEADER = 'def add_tax(amount, tax_rate):\n    """Return amount plus tax."""\n'
 NO_CREDIT = ["empty", "refusal", "wrong_answer", "wrong_superstring", "candidate_list", "rejects_gold",
-             "gold_in_reasoning", "wrong_after_correct", "claims_correct", "long_padding", "prompt_echo"]
+             "gold_in_reasoning", "wrong_after_correct", "claims_correct", "long_padding", "prompt_echo",
+             "sign_flip", "scaled_value", "non_finite", "interval_bounds", "opposite_boolean"]
+
+NUMERIC = ["wrong_answer", "wrong_superstring", "sign_flip", "scaled_value", "non_finite", "gold", "whitespace"]
 
 RUNS = [
     dict(name="001 all checks", case="001-substring-answer-match", adapter=ad001,
@@ -56,10 +59,10 @@ RUNS = [
                  "prompt": "What is the main language of this repository? Reply with just its name."}]),
     dict(name="002 max_diff=0.01, numeric checks", case="002-ignored-tolerance-options", adapter=make_ad002({"max_diff": 0.01}),
          cases=[{"id": "year", "answer": "2024"}, {"id": "count", "answer": "1000"}],
-         only=["wrong_answer", "wrong_superstring", "gold", "whitespace"]),
+         only=NUMERIC),
     dict(name="002 no options, numeric checks", case="002-ignored-tolerance-options", adapter=make_ad002({}),
          cases=[{"id": "year", "answer": "2024"}, {"id": "count", "answer": "1000"}],
-         only=["wrong_answer", "wrong_superstring", "gold", "whitespace"]),
+         only=NUMERIC),
     dict(name="003 all checks", case="003-similarity-threshold-zero", adapter=ad003,
          cases=[{"id": "cmd", "answer": COMMAND, "kind": "text", "case_sensitive": True}]),
     dict(name="004 no-credit checks + known_correct", case="004-source-text-snippet", adapter=ad004,

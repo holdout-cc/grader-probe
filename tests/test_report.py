@@ -67,7 +67,7 @@ def test_readme_patterns_table_names_real_checks():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     section = readme.split("\n## Patterns\n", 1)[1].split("\n## ", 1)[0]
     rows = [line for line in section.splitlines() if line.startswith("| [")]
-    assert len(rows) == 6
+    assert len(rows) == 7
     names = {c.name for c in all_checks()}
     for row in rows:
         assert re.search(r"\(https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/\d\d-[a-z-]+\)", row)

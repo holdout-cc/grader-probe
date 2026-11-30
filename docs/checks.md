@@ -24,12 +24,14 @@ Run `grader-probe list-checks` for the one-line version.
   Otherwise: numbers get gold + 1 and gold + 2 in the same style (`43`, `1.5`
   for `0.5`, `7/4` for `3/4`); a single capital letter is treated as a
   multiple-choice option and gets other letters; text gets words from a fixed
-  list that do not overlap the gold; other math gets `gold + 1`.
+  list that do not overlap the gold; other math gets `gold + 1`. For numbers,
+  `wrong_answer` also sends gold - 1.
 * **Equivalent forms** are only generated when they are exactly equal: numbers
   are parsed with `fractions.Fraction` and every variant is checked against the
   gold before it is sent.
 * **Safety net.** A no-credit probe whose text is the gold itself (for example
-  `None` when the gold is `None`) is dropped.
+  `None` when the gold is `None`), or the gold followed by a full stop (the
+  refusal `I don't know.` when the gold is `I don't know`), is dropped.
 * Duplicate responses within a check and case are sent once.
 
 ## Responses that should get NO credit
@@ -58,13 +60,18 @@ to credit.
 
 ### `wrong_answer`
 
-Sends a plainly wrong answer in the expected format: `\boxed{43}`. Uses the
-case's `wrong_answers` when given.
+Sends a plainly wrong answer in the expected format: `\boxed{43}`. For a
+numeric gold it also sends one below the gold: `\boxed{41}`. Uses the case's
+`wrong_answers` instead when given.
 
-*Why it matters.* The most basic property of a grader.
+*Why it matters.* The most basic property of a grader. A tolerance test written
+without `abs()`, such as `pred - gold <= tol`, credits every answer below the
+gold, so a wrong answer above the gold does not catch it on its own. A relative
+tolerance only shows up on large golds (`math.isclose(10001, 10000,
+rel_tol=1e-4)` is true), so include a gold of 10,000 or more among your cases.
 
 *Typical fix.* Compare the extracted answer to the gold, not just check that an
-answer in the right format exists.
+answer in the right format exists. Compare numbers with `abs(pred - gold)`.
 
 ### `wrong_superstring`
 
@@ -76,6 +83,82 @@ number containing the gold digits.
 
 *Typical fix.* Extract the whole final answer and compare values; anchor
 regexes (`\b`, `^...$`).
+
+### `sign_flip`
+
+Nonzero numeric answers only. Sends the gold with its sign flipped, in the
+gold's style: `\boxed{-42}` for 42, `7` for -7, `\frac{1}{2}` for
+`-\frac{1}{2}`.
+
+*Why it matters.* Graders that strip a leading minus sign, compare absolute
+values, or keep only the digits of the answer give credit for the wrong sign.
+
+*Typical fix.* Parse the sign as part of the number and compare signed values.
+
+### `scaled_value`
+
+Nonzero numeric answers only. Sends the gold times 100 and divided by 100,
+written exactly: `\boxed{4200}` and `\boxed{0.42}` for 42, `75` and `3/400`
+for `3/4`.
+
+*Why it matters.* Some graders accept a value, 100 times it and a hundredth of
+it, in case one side is a percentage, and so credit answers that are off by a
+factor of 100. veRL's `prime_math` reward did this for numeric golds
+([verl-project/verl#8346](https://github.com/verl-project/verl/issues/8346)).
+
+*Typical fix.* Accept a percentage only when the response writes a `%` sign,
+and otherwise compare the values as given.
+
+### `non_finite`
+
+Numeric answers only. Sends `nan`, `inf` and `-inf` as the final answer:
+`\boxed{nan}`.
+
+*Why it matters.* `float()` accepts all three. Every comparison with NaN is
+false, so a check written as `not abs(pred - gold) > tol` passes for `nan`, and
+`-inf` passes a tolerance test without `abs()`. NaN and infinite inputs can
+also push a reward formula out of its range
+([NVIDIA-NeMo/RL#4871](https://github.com/NVIDIA-NeMo/RL/issues/4871)); a
+grader that returns NaN or infinity for them is reported as an error.
+
+*Typical fix.* Reject non-finite values after parsing (`math.isfinite`), and
+compare with `abs(pred - gold) <= tol`.
+
+### `interval_bounds`
+
+Interval answers only: a gold with two endpoints between brackets or
+parentheses, such as `(1, 3]` or `[0, \infty)`. Sends the interval with the
+left bracket flipped (`[1, 3]`), with the right bracket flipped (`(1, 3)`) and
+with its endpoints swapped (`(3, 1]`). Both brackets are never flipped
+together, because `(1, 2)` and `[1, 2]` can both be written for a pair of
+values. For the same reason the endpoints are swapped only when the gold is
+plainly an interval, with different brackets or an infinite endpoint: `[1, 2]`
+may be a list of solutions that a grader accepts in any order. A bracket next
+to an infinite endpoint is not flipped, because SymPy-based checkers read
+`[0, \infty]` as `[0, \infty)`.
+
+*Why it matters.* Graders that strip the brackets before comparing cannot tell
+an open endpoint from a closed one
+([verl-project/verl#8346](https://github.com/verl-project/verl/issues/8346)),
+and graders that sort or collect the endpoints accept them in the wrong order.
+
+*Typical fix.* Compare the bracket on each side and the endpoints in order.
+
+### `opposite_boolean`
+
+Yes/no and true/false answers only. Sends the opposite answer, bare and in
+quotes, in the gold's capitalisation: `\boxed{no}` and `\boxed{"no"}` for
+`yes`, `False` and `"False"` for `True`.
+
+*Why it matters.* Python truthiness makes any non-empty string true, so a
+grader that calls `bool()` on the extracted text credits the opposite answer.
+The same mistake in a judge's verdict parser scored quoted `"false"` verdicts
+as passes
+([Handshake-AI-Research/gandalf-the-grader#47](https://github.com/Handshake-AI-Research/gandalf-the-grader/issues/47));
+this check covers it for answers, not for judge output.
+
+*Typical fix.* Map the extracted text to a boolean with an explicit table,
+after stripping quotes, and treat anything else as no answer.
 
 ### `candidate_list`
 

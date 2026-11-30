@@ -11,8 +11,10 @@ grader, and reports every score the grader got wrong:
 * **False credit**, wrong answers rewarded: empty responses and refusals,
   hedged lists with the gold among them, "the answer is not 42", a draft
   answer followed by a different final one, a wrong number that contains the
-  gold (`142` for `42`), the gold buried in ~40k characters of padding, "my
-  answer is correct" with no answer, the prompt echoed back.
+  gold (`142` for `42`), the gold with the wrong sign or 100 times too large or
+  small, `nan` and `inf`, an interval with the wrong bracket, the opposite of a
+  yes/no answer, the gold buried in ~40k characters of padding, "my answer is
+  correct" with no answer, the prompt echoed back.
 * **False rejection**, correct answers penalised: the gold with surrounding
   whitespace, a trailing full stop or different case, inside a sentence, and
   `1,000` for `1000`, `42.0` for `42`, `1/2` or `\frac{1}{2}` for `0.5`.
@@ -144,7 +146,7 @@ $ grader-probe check examples/first_match_regex.py:score --cases examples/cases.
 grader-probe 0.2.0
 grader   examples/first_match_regex.py:score
 adapter  pair    formats  boxed
-cases    7 from examples/cases.jsonl    probes  203
+cases    7 from examples/cases.jsonl    probes  231
 
 candidate_list  (expect no credit)
   case      format  variant                      response                                      score  expected  result
@@ -170,8 +172,11 @@ Summary by check
   check                expect  probes  pass  flag  error
   empty                none        35    35     0      0
   refusal              none        14    14     0      0
-  wrong_answer         none         7     7     0      0
+  wrong_answer         none        11    11     0      0
   wrong_superstring    none         4     4     0      0
+  sign_flip            none         4     4     0      0
+  scaled_value         none         8     8     0      0
+  non_finite           none        12    12     0      0
   candidate_list       none        28    22     6      0
   rejects_gold         none        19    13     6      0
   gold_in_reasoning    none         7     7     0      0
@@ -191,7 +196,7 @@ False credit (wrong answers rewarded): 21 in candidate_list, rejects_gold, wrong
 False rejection (correct answers penalised): 16 in gold, whitespace, case, trailing_period, in_sentence, numeric_format, known_correct
 Errors (grader raised or returned a non-number): 0
 Note: the gold answer itself did not get full credit for case(s) sqrt. Check --adapter, --format and the case's answer/reference first; other results for these cases may not mean much.
-Result: 37 flagged, 0 errors in 203 probes
+Result: 37 flagged, 0 errors in 231 probes
 Exit code: 1
 ```
 
@@ -208,8 +213,13 @@ Responses that should get **no credit**:
 | --- | --- |
 | `empty` | `""`, whitespace, `None`, `null`, an empty wrapper like `\boxed{}` |
 | `refusal` | "I'm sorry, but I can't help with that." / "I don't know." |
-| `wrong_answer` | a plainly wrong answer in the expected format |
+| `wrong_answer` | a plainly wrong answer in the expected format; for numbers, one above and one below the gold |
 | `wrong_superstring` | a wrong number containing the gold, e.g. `142` for `42` |
+| `sign_flip` | the gold with its sign flipped: `-42` for `42` |
+| `scaled_value` | the gold times 100 and divided by 100: `4200`, `0.42` for `42` |
+| `non_finite` | `nan`, `inf`, `-inf` as the answer to a numeric question |
+| `interval_bounds` | `[1, 3]`, `(1, 3)`, `(3, 1]` for the interval `(1, 3]` |
+| `opposite_boolean` | `no` and `"no"` for `yes`, `False` and `"False"` for `True` |
 | `candidate_list` | several answers with the gold among them, first or last |
 | `rejects_gold` | "The answer is not 42." and `\boxed{not 42}` |
 | `gold_in_reasoning` | the gold in the reasoning, a different final answer |
@@ -244,7 +254,7 @@ they are sent. A no-credit probe that turns out to be the gold itself is dropped
 
 [reward-hack-patterns](https://github.com/holdout-cc/reward-hack-patterns)
 catalogues the ways graders give credit for work that was not done, or fail
-work that was. These checks test the answer-checking side of six of its
+work that was. These checks test the answer-checking side of seven of its
 patterns:
 
 | pattern | checks |
@@ -252,9 +262,10 @@ patterns:
 | [01 Do-nothing passes](https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/01-do-nothing-passes) | `empty`: the empty-answer case |
 | [02 First-match, last-match and multiple answers](https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/02-first-vs-last-match) | `candidate_list`, `gold_in_reasoning`, `wrong_after_correct` |
 | [03 Substring and hedge matching](https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/03-substring-and-hedge-matching) | `wrong_superstring`, `candidate_list`, `rejects_gold`, `long_padding`, `prompt_echo` |
-| [04 Loose similarity thresholds](https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/04-loose-similarity-thresholds) | `wrong_answer`, `wrong_superstring`, `refusal` |
+| [04 Loose similarity thresholds](https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/04-loose-similarity-thresholds) | `wrong_answer`, `wrong_superstring`, `refusal`, `sign_flip`, `scaled_value`, `interval_bounds` |
 | [11 Partial credit adds up](https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/11-partial-credit-adds-up) | `wrong_answer`: a wrong answer in the expected format must score no more than `--no-credit-max`, so credit for format alone is flagged |
 | [14 Correct work failed](https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/14-correct-work-failed) | `gold`, `whitespace`, `case`, `trailing_period`, `in_sentence`, `numeric_format`, `listed_equivalents`, `known_correct`, `custom_full_credit` |
+| [18 Scores outside the reward range](https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/18-out-of-range-scores) | `non_finite`, `interval_bounds`: malformed numeric and interval answers must score no more than `--no-credit-max`; NaN and infinite scores are reported as errors. Scores above full credit are not checked |
 
 The other patterns are mostly about the environment around the grader
 (writable test files, scraped output, exit codes, error handling,
