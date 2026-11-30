@@ -85,6 +85,20 @@ def test_no_credit_probe_never_equals_gold():
     assert [p.variant for p in probes] == ["assertion"]
 
 
+def test_no_credit_probe_never_equals_gold_with_a_trailing_full_stop():
+    # trailing_period says "gold." must get full credit, so a no-credit probe that is
+    # "gold." contradicts it. With the gold "I don't know", the refusal "I don't know."
+    # is exactly that and must be dropped.
+    probes = probes_for({"answer": "I don't know"}, formats=("plain",))
+    no_credit = [p.response for p in probes if p.expect == "none"]
+    assert "I don't know." not in no_credit
+    assert "I'm sorry, but I can't help with that." in no_credit
+    # A sound grader that strips a trailing full stop is not flagged.
+    def score(response, answer):
+        return float(response.strip().rstrip(".").casefold() == answer.casefold())
+    assert probe(score, [{"answer": "I don't know"}], only=["refusal", "trailing_period"]).ok
+
+
 def test_probes_are_deduplicated_across_formats():
     probes = probes_for({"answer": "42"}, formats=("boxed", "tag"), only=["empty", "refusal"])
     responses = [p.response for p in probes]

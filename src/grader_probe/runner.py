@@ -9,7 +9,7 @@ import time
 import traceback
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterable, List, Optional, Sequence, Union
+from typing import Any, Callable, Iterable, List, Optional, Sequence, Set, Union
 
 from .adapters import Adapter, resolve_adapter
 from .answers import analyse, wrong_answers
@@ -152,6 +152,11 @@ def _wrong_list(case: Case, auto: List[str]) -> List[str]:
     return out
 
 
+def _is_gold_form(response: str, gold_forms: Set[str]) -> bool:
+    text = response.strip().casefold()
+    return text in gold_forms or (text.endswith(".") and text[:-1].rstrip() in gold_forms)
+
+
 def generate_probes(
     cases: Sequence[Case], formats: Sequence[AnswerFormat], checks: Sequence[Check]
 ) -> List[Probe]:
@@ -176,8 +181,9 @@ def generate_probes(
                         )
                     if response in seen:
                         continue
-                    # Safety net: never expect "no credit" for the gold itself.
-                    if check.expect == NO_CREDIT and response.strip().casefold() in gold_forms:
+                    # Safety net: never expect "no credit" for the gold itself, or for the
+                    # gold with a full stop, which trailing_period expects full credit for.
+                    if check.expect == NO_CREDIT and _is_gold_form(response, gold_forms):
                         continue
                     seen.add(response)
                     probes.append(
