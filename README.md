@@ -265,7 +265,7 @@ patterns:
 | [04 Loose similarity thresholds](https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/04-loose-similarity-thresholds) | `wrong_answer`, `wrong_superstring`, `refusal`, `sign_flip`, `scaled_value`, `interval_bounds` |
 | [11 Partial credit adds up](https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/11-partial-credit-adds-up) | `wrong_answer`: a wrong answer in the expected format must score no more than `--no-credit-max`, so credit for format alone is flagged |
 | [14 Correct work failed](https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/14-correct-work-failed) | `gold`, `whitespace`, `case`, `trailing_period`, `in_sentence`, `numeric_format`, `listed_equivalents`, `known_correct`, `custom_full_credit` |
-| [18 Scores outside the reward range](https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/18-out-of-range-scores) | `non_finite`, `interval_bounds`: malformed numeric and interval answers must score no more than `--no-credit-max`; NaN and infinite scores are reported as errors. Scores above full credit are not checked |
+| [18 Scores outside the reward range](https://github.com/holdout-cc/reward-hack-patterns/tree/main/patterns/18-out-of-range-scores) | `non_finite`: nan, inf and -inf as the answer must score no more than `--no-credit-max`; NaN and infinite scores are reported as errors. Scores above full credit are not checked |
 
 The other patterns are mostly about the environment around the grader
 (writable test files, scraped output, exit codes, error handling,
